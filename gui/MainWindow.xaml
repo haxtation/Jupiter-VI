@@ -268,6 +268,7 @@
                                             <RowDefinition/>
                                             <RowDefinition/>
                                             <RowDefinition/>
+                                            <RowDefinition/>
                                         </Grid.RowDefinitions>
 
                                         <TextBlock Grid.Row="0" Style="{StaticResource InfoLabel}" Text="Emulator Binary:"/>
@@ -287,6 +288,9 @@
 
                                         <TextBlock Grid.Row="5" Style="{StaticResource InfoLabel}" Text="Cache / Data Dirs:"/>
                                         <TextBlock Grid.Row="5" Grid.Column="1" x:Name="txtSetupDirs" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Row="6" Style="{StaticResource InfoLabel}" Text="Cache size:"/>
+                                        <TextBlock Grid.Row="6" Grid.Column="1" x:Name="txtCacheSize" Style="{StaticResource InfoValue}" Text="Measuring…"/>
                                     </Grid>
 
                                     <WrapPanel Orientation="Horizontal">
@@ -301,7 +305,10 @@
                                                 Margin="0,0,8,6" Click="BtnSyncToml_Click"/>
                                         <Button Content="Open Cache Folder"
                                                 Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
-                                                Margin="0,0,0,6" Click="BtnOpenCache_Click"/>
+                                                Margin="0,0,8,6" Click="BtnOpenCache_Click"/>
+                                        <Button x:Name="btnClearCache" Content="Clear Emulator Cache…"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,0,6" Click="BtnClearCache_Click"/>
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>

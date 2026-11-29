@@ -66,6 +66,7 @@ namespace NeptuneVI
             await FindVictoryExeAsync();
             LoadConfig();
             UpdateSetupInfo();
+            await RefreshCacheSizeAsync();
             _isLoaded = true;
             Log("Initialization complete.");
         }
@@ -1075,6 +1076,164 @@ namespace NeptuneVI
             string cache = GetVictoryCacheDir();
             Directory.CreateDirectory(cache);
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{cache}\"") { UseShellExecute = true });
+        }
+
+        private async void BtnClearCache_Click(object sender, RoutedEventArgs e)
+        {
+            string cache = Path.GetFullPath(GetVictoryCacheDir()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string expected = Path.GetFullPath(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "cache"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.Equals(cache, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                ShowError("Cache Cleanup Refused", "The cache path does not match the expected local Victory cache directory.");
+                return;
+            }
+
+            if (VictoryProcessIsRunning())
+            {
+                ShowError("Emulator Is Running", "Close all Victory emulator processes before clearing the cache.");
+                return;
+            }
+
+            MessageBoxResult answer = MessageBox.Show(this,
+                "This deletes generated emulator shader and pipeline cache files under %LOCALAPPDATA%\\victory\\cache. The cache can be rebuilt, but the next launch may take longer. Game files and saves are not in this directory. Continue?",
+                "Clear Emulator Cache", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.Yes)
+                return;
+
+            btnClearCache.IsEnabled = false;
+            txtStatusBar.Text = "Clearing generated emulator cache…";
+            try
+            {
+                await Task.Run(() => ClearExpectedCacheContents(cache));
+                Log("Generated emulator cache contents were cleared. Cache metadata and game/save directories were not touched.");
+                txtStatusBar.Text = "Emulator cache cleared.";
+            }
+            catch (Exception ex)
+            {
+                Log($"Cache cleanup failed ({ex.GetType().Name}): {SanitizeDiagnosticContent(ex.Message)}");
+                ShowError("Cache Cleanup Failed", "The cache could not be fully cleared. Review the sanitized diagnostic log.");
+                txtStatusBar.Text = "Cache cleanup failed.";
+            }
+            finally
+            {
+                btnClearCache.IsEnabled = true;
+                await RefreshCacheSizeAsync();
+            }
+        }
+
+        private static bool VictoryProcessIsRunning()
+        {
+            foreach (Process process in Process.GetProcessesByName("victory"))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (!process.HasExited)
+                            return true;
+                    }
+                    catch
+                    {
+                        // If process state cannot be inspected, refuse cleanup safely.
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static void ClearExpectedCacheContents(string cacheDirectory)
+        {
+            if (!Directory.Exists(cacheDirectory))
+            {
+                Directory.CreateDirectory(cacheDirectory);
+                return;
+            }
+
+            if ((File.GetAttributes(cacheDirectory) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Cache cleanup refused because the cache directory itself is a reparse point.");
+
+            var pending = new Stack<string>();
+            pending.Push(cacheDirectory);
+            while (pending.Count > 0)
+            {
+                string current = pending.Pop();
+                foreach (string entry in Directory.EnumerateFileSystemEntries(current))
+                {
+                    FileAttributes attributes = File.GetAttributes(entry);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("Cache cleanup refused because the cache contains a reparse point.");
+                    if ((attributes & FileAttributes.Directory) != 0)
+                        pending.Push(entry);
+                }
+            }
+
+            foreach (string entry in Directory.EnumerateFileSystemEntries(cacheDirectory))
+            {
+                if ((File.GetAttributes(entry) & FileAttributes.Directory) != 0)
+                    Directory.Delete(entry, recursive: true);
+                else
+                    File.Delete(entry);
+            }
+        }
+
+        private async Task RefreshCacheSizeAsync()
+        {
+            string cacheDirectory = GetVictoryCacheDir();
+            txtCacheSize.Text = "Measuring…";
+            try
+            {
+                long bytes = await Task.Run(() => GetDirectorySize(cacheDirectory));
+                txtCacheSize.Text = Directory.Exists(cacheDirectory)
+                    ? FormatByteSize(bytes)
+                    : "0 bytes (not created)";
+            }
+            catch (Exception ex)
+            {
+                txtCacheSize.Text = "Unavailable";
+                Log($"Could not measure cache directory ({ex.GetType().Name}).");
+            }
+        }
+
+        private static long GetDirectorySize(string directory)
+        {
+            if (!Directory.Exists(directory))
+                return 0;
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                return 0;
+
+            long total = 0;
+            var pending = new Stack<string>();
+            pending.Push(directory);
+            while (pending.Count > 0)
+            {
+                foreach (string entry in Directory.EnumerateFileSystemEntries(pending.Pop()))
+                {
+                    FileAttributes attributes = File.GetAttributes(entry);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0)
+                        continue;
+                    if ((attributes & FileAttributes.Directory) != 0)
+                        pending.Push(entry);
+                    else
+                        total = checked(total + new FileInfo(entry).Length);
+                }
+            }
+            return total;
+        }
+
+        private static string FormatByteSize(long bytes)
+        {
+            string[] units = { "bytes", "KB", "MB", "GB", "TB" };
+            double size = bytes;
+            int unit = 0;
+            while (size >= 1024 && unit < units.Length - 1)
+            {
+                size /= 1024;
+                unit++;
+            }
+            return unit == 0 ? $"{bytes} bytes" : $"{size:F1} {units[unit]}";
         }
 
         private void Log(string message)

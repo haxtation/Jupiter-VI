@@ -42,6 +42,8 @@ The GitHub CI workflow also uploads this package as a workflow artifact for
 pull requests and pushes to `main`; it does not publish a tagged GitHub Release.
 
 See [Release process](RELEASE.md) for validation and publishing steps.
+The GUI also reports cache size and supports guarded cleanup of the generated
+Victory cache; it does not provide cache-integrity verification.
 
 ## Verify changes
 

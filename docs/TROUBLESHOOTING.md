@@ -29,6 +29,15 @@ exit means the GUI will stop before starting the game. A successful process
 exit is not proof that every shader translated or that the game is
 compatible; inspect the warm summary and diagnostic log.
 
+## Cache is corrupted or unexpectedly large
+
+Use **Clear Emulator Cache…** in Setup & settings to see the current cache
+size and remove generated files under `%LOCALAPPDATA%\victory\cache`. The
+launcher refuses cleanup while a Victory process is running and asks before
+deleting. Cache data can be rebuilt, so the next shader/pipeline use may take
+longer. This action does not target game folders, saves, or the separate
+`%LOCALAPPDATA%\victory\data` directory. Reparse-point paths are refused.
+
 ## FidelityFX DLL
 
 Only use a PC FidelityFX DLL that implements the API expected by this core
