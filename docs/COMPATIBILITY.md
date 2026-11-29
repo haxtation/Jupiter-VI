@@ -55,7 +55,8 @@ These controls connect to current emulator behavior:
   control.
 - Low, Balanced, High, or Ultra graphics presets with validated quality
   changes.
-- Portable user profiles, cache management UI, or crash-report export.
+- Portable user profiles or cache-management UI. The launcher has a sanitized
+  diagnostics ZIP export; it is not an automatic crash-upload service.
 
 These features should remain unavailable until they are connected to a
 correct core API and tested. The core's guest frame clock is not by itself a

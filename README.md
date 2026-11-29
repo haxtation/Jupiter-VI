@@ -29,6 +29,8 @@ affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
   scope.
 - The interface does not currently provide a real host FPS limiter, general
   resolution scaling, user profiles, or a verified installer.
+- The launcher can export a locally saved diagnostics ZIP after showing a
+  sanitized preview. It never uploads the archive.
 - Previous Neptune package notes describe a different build and one reported
   test configuration. They are retained for attribution and historical
   context in [docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt); those reports
@@ -55,6 +57,7 @@ package yet.
 - [Build instructions](docs/BUILDING.md)
 - [Compatibility status](docs/COMPATIBILITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Diagnostics export](docs/DIAGNOSTICS.md)
 - [Asset policy](docs/asset-policy.md)
 
 ## Credits and license

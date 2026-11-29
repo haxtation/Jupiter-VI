@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Xml.Linq;
 using Microsoft.Win32;
@@ -16,6 +19,9 @@ namespace NeptuneVI
     public partial class MainWindow : Window
     {
         private const string ConfigFileName = "neptune_gui_config.json";
+        private static readonly Regex AbsolutePathLine = new(@"(?i)(?:\b[A-Z]:\\|\\\\)[^\r\n]+", RegexOptions.Compiled);
+        private static readonly Regex UserFolderName = new(@"(?i)(\\Users\\)[^\\/\s]+", RegexOptions.Compiled);
+        private static readonly Regex BearerCredential = new(@"(?i)(Authorization\s*:\s*Bearer\s+)\S+", RegexOptions.Compiled);
         private string? _victoryExePath;
         private string? _victoryVersion;
         private string? _gameDirPath;
@@ -1042,6 +1048,220 @@ namespace NeptuneVI
         {
             txtLog.Clear();
             txtStatusBar.Text = "Diagnostic log cleared.";
+        }
+
+        private void BtnExportDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                List<(string Name, string Content)> files = BuildDiagnosticFiles();
+                if (!ReviewDiagnosticFiles(files))
+                    return;
+
+                var dialog = new SaveFileDialog
+                {
+                    Title = "Save sanitized diagnostics",
+                    Filter = "ZIP archive (*.zip)|*.zip",
+                    FileName = $"jupiter-vi-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
+                    DefaultExt = ".zip",
+                    AddExtension = true,
+                    OverwritePrompt = true
+                };
+                if (dialog.ShowDialog(this) != true)
+                    return;
+
+                // SaveFileDialog already handled the user's overwrite decision.
+                // Opening in Create mode truncates that selected file safely.
+                using (var output = new FileStream(dialog.FileName, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
+                {
+                    foreach (var file in files)
+                    {
+                        ZipArchiveEntry entry = archive.CreateEntry(file.Name, CompressionLevel.Optimal);
+                        using Stream entryStream = entry.Open();
+                        using var writer = new StreamWriter(entryStream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                        writer.Write(file.Content);
+                    }
+                }
+
+                txtStatusBar.Text = "Sanitized diagnostics ZIP saved locally. Nothing was uploaded.";
+                Log("Sanitized diagnostics archive exported locally.");
+            }
+            catch (Exception ex)
+            {
+                txtStatusBar.Text = "Could not export diagnostics.";
+                Log($"Diagnostics export failed: {ex.GetType().Name}: {SanitizeDiagnosticContent(ex.Message)}");
+                ShowError("Diagnostics Export Failed", "The archive could not be created. Check the diagnostic log for a sanitized error summary.");
+            }
+        }
+
+        private List<(string Name, string Content)> BuildDiagnosticFiles()
+        {
+            var summary = new StringBuilder();
+            summary.AppendLine("Jupiter-VI diagnostics");
+            summary.AppendLine($"Generated (UTC): {DateTime.UtcNow:O}");
+            summary.AppendLine($"Launcher version: {GetType().Assembly.GetName().Version?.ToString() ?? "unknown"}");
+            summary.AppendLine($"Victory version: {_victoryVersion ?? "unknown"}");
+            summary.AppendLine($"Operating system: {_hw?.OsDisplay ?? Environment.OSVersion.ToString()}");
+            summary.AppendLine($"CPU: {_hw?.CpuName ?? "unknown"} ({_hw?.LogicalCores ?? Environment.ProcessorCount} logical processors)");
+            summary.AppendLine($"GPU: {_hw?.GpuName ?? "unknown"}");
+            summary.AppendLine($"D3D12: {(_hw?.D3D12Available == true ? "available" : "unavailable/unknown")}");
+            summary.AppendLine($"Shader model: {(_hw?.HighestShaderModel > 0 ? $"{_hw.HighestShaderModel >> 4}.{_hw.HighestShaderModel & 0xF}" : "unknown")}");
+            summary.AppendLine($"Wave lanes: {(_hw?.WaveLaneMin > 0 ? $"{_hw.WaveLaneMin}..{_hw.WaveLaneMax}" : "unknown")}");
+            summary.AppendLine($"Mesh shader tier: {_hw?.MeshShaderTier ?? 0}");
+            summary.AppendLine($"Dedicated GPU memory (bytes): {_hw?.DedicatedVramBytes ?? 0}");
+            summary.AppendLine($"Shared system memory (bytes): {_hw?.SharedSystemBytes ?? 0}");
+            summary.AppendLine($"System RAM (bytes): {_hw?.TotalRamBytes ?? 0}");
+            summary.AppendLine();
+            summary.AppendLine("Title and settings (paths omitted):");
+            summary.AppendLine($"Game folder selected: {!string.IsNullOrWhiteSpace(_gameDirPath)}");
+            summary.AppendLine($"Folder structure checks: {(_isGameValid ? "passed; compatibility not verified" : "not passed or not run")}");
+            summary.AppendLine($"Resolved executable name: {_resolvedGameExeName ?? "unknown"}");
+            bool seriesSSelected = rbSeriesS.IsChecked == true;
+            bool seriesSEffective = seriesSSelected && !string.IsNullOrEmpty(_fsrDllPath) && File.Exists(_fsrDllPath);
+            summary.AppendLine($"Selected console profile: {(seriesSSelected ? "Series S" : "Series X")}");
+            summary.AppendLine($"Effective console profile: {(seriesSEffective ? "Series S" : "Series X")}{(seriesSSelected && !seriesSEffective ? " (fallback: PC FidelityFX DLL unavailable)" : "")}");
+            summary.AppendLine($"FidelityFX DLL selected and available: {(!string.IsNullOrWhiteSpace(_fsrDllPath) && File.Exists(_fsrDllPath) ? "yes" : "no")}");
+            summary.AppendLine($"Warm shader cache: {IsChecked(chkWarm)}");
+            summary.AppendLine($"Auto-tap A: {IsChecked(chkAutoA)}");
+            summary.AppendLine($"Ambient light: {chkOcean.IsChecked == true}");
+            summary.AppendLine($"Overlay: {IsChecked(chkOverlay)}");
+            summary.AppendLine($"Safe copy: {IsChecked(chkSafeCopy)}");
+            summary.AppendLine($"DRED: {IsChecked(chkDred)}");
+            summary.AppendLine($"Emulator process active: {_activeProcess is { HasExited: false }}");
+            summary.AppendLine();
+            summary.AppendLine("Compatibility notice: this source revision has not been verified to launch or render GTA VI.");
+            summary.AppendLine("Account and store entitlement operations fail closed when no authorized provider is available.");
+
+            var files = new List<(string Name, string Content)>
+            {
+                ("diagnostics.txt", SanitizeDiagnosticContent(summary.ToString())),
+                ("launcher-log.txt", SanitizeDiagnosticContent(txtLog.Text))
+            };
+
+            string? crashLog = FindLatestCrashLog();
+            if (crashLog is not null)
+            {
+                string tail = string.Join(Environment.NewLine, File.ReadLines(crashLog).TakeLast(400));
+                files.Add(("crash-log-tail.txt", SanitizeDiagnosticContent(tail)));
+            }
+            else
+            {
+                files.Add(("crash-log-status.txt", "No Victory crashes.log file was found under the local Victory data directory."));
+            }
+
+            return files;
+        }
+
+        private static string IsChecked(System.Windows.Controls.Primitives.ToggleButton? control) =>
+            control?.IsChecked == true ? "enabled" : "disabled";
+
+        private static string? FindLatestCrashLog()
+        {
+            try
+            {
+                string dataDirectory = GetVictoryDataDir();
+                if (!Directory.Exists(dataDirectory))
+                    return null;
+                return Directory.EnumerateFiles(dataDirectory, "crashes.log", SearchOption.AllDirectories)
+                    .Select(path => new FileInfo(path))
+                    .OrderByDescending(file => file.LastWriteTimeUtc)
+                    .Select(file => file.FullName)
+                    .FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private string SanitizeDiagnosticContent(string content)
+        {
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var privatePaths = new[]
+            {
+                _gameDirPath,
+                _fsrDllPath,
+                _victoryExePath,
+                GetAppDataDir(),
+                GetVictoryDataDir(),
+                GetVictoryCacheDir(),
+                userProfile
+            };
+            foreach (string? path in privatePaths.Where(path => !string.IsNullOrWhiteSpace(path)))
+                content = content.Replace(path!, "[redacted path]", StringComparison.OrdinalIgnoreCase);
+
+            content = UserFolderName.Replace(content, "$1[user]");
+            content = BearerCredential.Replace(content, "$1[redacted]");
+            content = Regex.Replace(content, @"(?i)\b(password|secret|token|credential|auth|access[_-]?token|api[_-]?key)\s*[:=]\s*[^\s,;]+", "$1=[redacted]");
+            content = AbsolutePathLine.Replace(content, "[absolute path redacted]");
+            return content;
+        }
+
+        private bool ReviewDiagnosticFiles(List<(string Name, string Content)> files)
+        {
+            var preview = new StringBuilder();
+            foreach (var file in files)
+            {
+                preview.AppendLine($"===== {file.Name} =====");
+                preview.AppendLine(file.Content);
+            }
+
+            var dialog = new Window
+            {
+                Title = "Review sanitized diagnostics",
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Width = 900,
+                Height = 680,
+                MinWidth = 620,
+                MinHeight = 420,
+                Background = (Brush)FindResource("BgDarkBrush"),
+                Foreground = (Brush)FindResource("TextPrimaryBrush"),
+                ResizeMode = ResizeMode.CanResize
+            };
+
+            var layout = new DockPanel { Margin = new Thickness(16) };
+            var notice = new TextBlock
+            {
+                Text = "Review every file below before saving. Machine-specific paths and credentials are redacted. The archive stays on this PC and is never uploaded.",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            DockPanel.SetDock(notice, Dock.Top);
+            layout.Children.Add(notice);
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+            var save = new Button { Content = "Save ZIP…", MinWidth = 110, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+            var cancel = new Button { Content = "Cancel", MinWidth = 90, IsCancel = true };
+            save.Click += (_, _) => dialog.DialogResult = true;
+            cancel.Click += (_, _) => dialog.DialogResult = false;
+            buttons.Children.Add(save);
+            buttons.Children.Add(cancel);
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            layout.Children.Add(buttons);
+
+            layout.Children.Add(new TextBox
+            {
+                Text = preview.ToString(),
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.NoWrap,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = (Brush)FindResource("BgDarkBrush"),
+                Foreground = (Brush)FindResource("TextPrimaryBrush")
+            });
+
+            dialog.Content = layout;
+            return dialog.ShowDialog() == true;
         }
     }
 }

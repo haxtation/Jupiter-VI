@@ -7,6 +7,11 @@ Check the GUI diagnostic log and the recent Victory crash log under
 code and the full exception record. A crash inside the prepared guest image
 does not by itself identify a source function; matching guest symbols or
 additional debugging evidence are needed to resolve it.
+Use **Export diagnostics** in the launcher to review and save a local ZIP with
+a sanitized hardware/settings summary, launcher log, and the last 400 lines of
+the newest Victory crash log. Inspect the preview before saving or sharing it.
+The archive is not uploaded. Paths are redacted, so exported logs may omit
+details needed to resolve path-specific failures.
 
 ## GPU capability warning
 

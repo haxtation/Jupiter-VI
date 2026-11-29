@@ -486,6 +486,9 @@
                         <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
                             <TextBlock Style="{StaticResource SectionHeader}" Text="Diagnostic log" Margin="0"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Export diagnostics" Style="{StaticResource SecondaryButton}"
+                                        Padding="8,2" FontSize="11" Margin="0,0,6,0"
+                                        Click="BtnExportDiagnostics_Click"/>
                                 <Button Content="Copy" Style="{StaticResource SecondaryButton}"
                                         Padding="8,2" FontSize="11" Margin="0,0,6,0"
                                         Click="BtnCopyLog_Click"/>
