@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a reproducible launcher, build, or emulator-core problem.
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Do not attach game files, firmware, keys, credentials, saves, or raw
+        config. Review diagnostic exports before sharing.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Include the exact action and observed result.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: Jupiter-VI commit or package version
+    validations:
+      required: true
+  - type: textarea
+    id: host
+    attributes:
+      label: Host configuration
+      description: Windows version, CPU, GPU, driver, RAM, and D3D12/SM/wave/mesh details if known.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics or relevant log excerpt
+      description: Remove account details and inspect paths before posting. Do not upload title data.

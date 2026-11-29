@@ -1,0 +1,545 @@
+<Window x:Class="NeptuneVI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Neptune VI — Launcher &amp; Setup" Height="860" Width="1240"
+        MinHeight="720" MinWidth="1020"
+        FontFamily="Segoe UI"
+        Icon="neptune.ico"
+        Background="{StaticResource BgDarkBrush}"
+        WindowStartupLocation="CenterScreen"
+        Loaded="Window_Loaded">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title Bar -->
+        <Border Grid.Row="0" Background="{StaticResource BgMediumBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                Padding="24,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="N" Foreground="{StaticResource PinkAccentBrush}" FontSize="21" FontWeight="Bold"
+                               VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="NEPTUNE" Foreground="{StaticResource TextPrimaryBrush}"
+                                       FontSize="21" FontWeight="Bold"/>
+                            <TextBlock Text=" VI" Foreground="{StaticResource PinkAccentBrush}"
+                                       FontSize="21" FontWeight="Light"/>
+                        </StackPanel>
+                        <TextBlock Text="Experimental Xbox Series Runtime Frontend · Built on VIctory Edit."
+                                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#1FFFFFFF" CornerRadius="4" Padding="9,4" Margin="0,0,10,0">
+                        <TextBlock x:Name="txtVersion" Text="GUI v0.1.0"
+                                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"/>
+                    </Border>
+                    <Border x:Name="statusPill" Background="#25FFB74D" BorderBrush="{StaticResource WarningBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="10,4">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="statusIndicator" Fill="{StaticResource WarningBrush}"
+                                     Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="txtStatusPill" Text="Setup Required"
+                                       Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Main Content -->
+        <Grid Grid.Row="1" Margin="20,14,20,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="500"/>
+                <ColumnDefinition Width="380"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Panel - Tabbed Dashboard & Setup -->
+            <TabControl Grid.Column="0" Margin="0,0,16,0">
+                <!-- TAB 1: LAUNCHER DASHBOARD -->
+                <TabItem Header="Overview">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                        <StackPanel>
+                            <!-- Error Banner -->
+                            <Border x:Name="errorBanner" Background="#24EF5350" BorderBrush="{StaticResource ErrorBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12"
+                                    Visibility="Collapsed">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock x:Name="txtErrorTitle" Text="Emulator Error"
+                                                   Foreground="{StaticResource ErrorBrush}" FontSize="13.5" FontWeight="Bold"/>
+                                        <TextBlock x:Name="txtErrorMessage" Text=""
+                                                   Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"
+                                                   TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Dismiss" Style="{StaticResource SecondaryButton}"
+                                            Padding="10,4" FontSize="11" VerticalAlignment="Top"
+                                            Click="BtnDismissError_Click"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Game Directory Section -->
+                            <Border Style="{StaticResource CardPanel}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <TextBlock Style="{StaticResource SectionHeader}" Text="Game directory" Margin="0"/>
+                                        <Button Content="Open Folder" HorizontalAlignment="Right"
+                                                Style="{StaticResource SecondaryButton}" Padding="10,4" FontSize="11.5"
+                                                x:Name="btnOpenGameDir" IsEnabled="False" Click="BtnOpenGameDir_Click"/>
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="{StaticResource BgDarkBrush}" CornerRadius="5"
+                                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                Padding="12,10" Margin="0,0,10,0">
+                                            <TextBlock x:Name="txtGamePath" Text="No game folder selected"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       FontSize="12.5" TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Button Grid.Column="1" Content="Select Game Folder..."
+                                                Style="{StaticResource NeptuneButton}"
+                                                Click="BtnSelectFolder_Click" Padding="16,10"/>
+                                    </Grid>
+
+                                    <!-- Validation Status -->
+                                    <Border x:Name="validationPanel" Background="{StaticResource BgDarkBrush}"
+                                            CornerRadius="5" Padding="12,10" Margin="0,10,0,0"
+                                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                            Visibility="Collapsed">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <TextBlock x:Name="txtValidationIcon" Text="⏳" FontSize="14"
+                                                           VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock x:Name="txtValidationStatus" Text="Validating..."
+                                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                                           FontSize="13" FontWeight="SemiBold"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="txtValidationDetails"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       FontSize="12" TextWrapping="Wrap" LineHeight="18"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Hardware & Initialization Readiness Card -->
+                            <Border Style="{StaticResource CardPanel}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="System readiness"/>
+                                    <TextBlock x:Name="txtReadinessSummary"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               FontSize="12" TextWrapping="Wrap" LineHeight="18"
+                                               Text="Probing Direct3D 12 and Neptune core..."/>
+                                    <Border x:Name="hardwareWarningBox" Background="#1EFFB74D" BorderBrush="#66FFB74D"
+                                            BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,10,0,0"
+                                            Visibility="Collapsed">
+                                        <TextBlock x:Name="txtHardwareWarning"
+                                                   Foreground="{StaticResource WarningBrush}" FontSize="11.5"
+                                                   TextWrapping="Wrap" LineHeight="17"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Launch Controls Card -->
+                            <Border Style="{StaticResource CardPanel}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="Emulator"/>
+
+                                    <!-- Console Mode -->
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <TextBlock Text="Console Profile:" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="12.5" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <RadioButton x:Name="rbSeriesX" Content="Series X (4K)"
+                                                     Foreground="{StaticResource TextPrimaryBrush}"
+                                                     IsChecked="True" Margin="0,0,16,0"
+                                                     Checked="Setting_Changed" VerticalAlignment="Center"/>
+                                        <RadioButton x:Name="rbSeriesS" Content="Series S (720p→1080p)"
+                                                     Foreground="{StaticResource TextPrimaryBrush}"
+                                                     Checked="Setting_Changed" VerticalAlignment="Center"
+                                                     ToolTip="Requires a PC amd_fidelityfx_upscaler_dx12.dll (not included with Neptune)"/>
+                                    </StackPanel>
+
+                                    <!-- Series S FidelityFX DLL selector -->
+                                    <Border x:Name="fsrPanel" Background="{StaticResource BgDarkBrush}" CornerRadius="5"
+                                            Padding="10" Margin="0,0,0,12" BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1" Visibility="Collapsed">
+                                        <StackPanel>
+                                            <TextBlock Text="PC FidelityFX Upscaler DLL (required for Series S mode):"
+                                                       Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" Margin="0,0,0,6"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="txtFsrPath" Text="Not selected — unavailable (Series X fallback applies if missing)"
+                                                           Foreground="{StaticResource WarningBrush}" FontSize="11.5"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <Button Grid.Column="1" Content="Browse DLL..." Style="{StaticResource SecondaryButton}"
+                                                        Padding="10,5" FontSize="11.5" Click="BtnBrowseFsr_Click"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Options -->
+                                    <CheckBox x:Name="chkWarm" Margin="0,0,0,8" Checked="Setting_Changed" Unchecked="Setting_Changed">
+                                        <TextBlock Text="Warm shader cache before launch (first run / after updates; takes several minutes)"
+                                                   Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="chkAutoA" IsChecked="True" Margin="0,0,0,14" Checked="Setting_Changed" Unchecked="Setting_Changed">
+                                        <TextBlock Text="Auto-tap A through start screens (VICTORY_AUTO_A=150)"
+                                                   Foreground="{StaticResource TextPrimaryBrush}" FontSize="12.5"/>
+                                    </CheckBox>
+
+                                    <!-- Primary Launch Button -->
+                                    <Button x:Name="btnLaunch" Content="▶  Launch Game"
+                                            Style="{StaticResource NeptuneButton}"
+                                            FontSize="15.5" Padding="24,13"
+                                            Click="BtnLaunch_Click"
+                                            IsEnabled="False"
+                                            HorizontalAlignment="Stretch"/>
+
+                                    <!-- Secondary Core Actions -->
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="btnVerifyCore" Grid.Column="0"
+                                                Content="🔍  Verify Core &amp; Bind (Dry Run)"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="12,9" FontSize="12.5"
+                                                IsEnabled="False" Click="BtnVerifyCore_Click"
+                                                ToolTip="Runs victory.exe without --execute: prepares PE, loads title DLLs, and verifies all import bindings"/>
+                                        <Button x:Name="btnWarmOnly" Grid.Column="2"
+                                                Content="🔥  Warm Shaders Only"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Padding="12,9" FontSize="12.5"
+                                                IsEnabled="False" Click="BtnWarmOnly_Click"
+                                                ToolTip="Runs 'victory.exe warm' to translate shaders into cache without starting the game"/>
+                                    </Grid>
+
+                                    <TextBlock x:Name="txtLaunchStatus"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               FontSize="12" Margin="0,10,0,0"
+                                               HorizontalAlignment="Center"
+                                               Text="Select a valid game folder to enable launch"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- TAB 2: SETUP, CONFIGURATION & GRAPHICS SETTINGS -->
+                <TabItem Header="Setup &amp; settings">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                        <StackPanel>
+                            <!-- Setup & Configuration Status Card -->
+                            <Border Style="{StaticResource CardPanel}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="Neptune setup &amp; configuration"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="170"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Style="{StaticResource InfoLabel}" Text="Emulator Binary:"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="txtSetupBinary" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Row="1" Style="{StaticResource InfoLabel}" Text="Graphics Backend:"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="txtSetupBackend" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Row="2" Style="{StaticResource InfoLabel}" Text="D3D12 Agility SDK:"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="txtSetupAgility" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Row="3" Style="{StaticResource InfoLabel}" Text="GUI Config File:"/>
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="txtSetupGuiCfg" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Row="4" Style="{StaticResource InfoLabel}" Text="Victory TOML Config:"/>
+                                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="txtSetupVictoryToml" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Row="5" Style="{StaticResource InfoLabel}" Text="Cache / Data Dirs:"/>
+                                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="txtSetupDirs" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Grid.Row="6" Style="{StaticResource InfoLabel}" Text="Cache size:"/>
+                                        <TextBlock Grid.Row="6" Grid.Column="1" x:Name="txtCacheSize" Style="{StaticResource InfoValue}" Text="Measuring…"/>
+                                    </Grid>
+
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Content="Run Setup Wizard…"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,8,6" Click="BtnSetupWizard_Click"/>
+                                        <Button x:Name="btnCheckConfig" Content="Run victory.exe config"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,8,6" Click="BtnCheckConfig_Click"/>
+                                        <Button x:Name="btnInspectExe" Content="Inspect Title EXE"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,8,6" IsEnabled="False" Click="BtnInspectExe_Click"/>
+                                        <Button x:Name="btnSyncToml" Content="Save victory.toml"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,8,6" Click="BtnSyncToml_Click"/>
+                                        <Button Content="Open Cache Folder"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,8,6" Click="BtnOpenCache_Click"/>
+                                        <Button x:Name="btnClearCache" Content="Clear Emulator Cache…"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,0,6" Click="BtnClearCache_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Supported Graphics & Runtime Settings Card -->
+                            <Border Style="{StaticResource CardPanel}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="Graphics &amp; runtime settings"/>
+                                    <TextBlock Text="Only environment switches natively read by Neptune/Victory are exposed below. Conservative defaults are applied for 16 GB RAM and Intel UHD integrated graphics."
+                                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5"
+                                               TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="190"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                            <RowDefinition/>
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Style="{StaticResource InfoLabel}" Text="Memory / Pool Profile:"/>
+                                        <ComboBox x:Name="cmbRamProfile" Grid.Row="0" Grid.Column="1"
+                                                  Margin="0,3" SelectedIndex="0" SelectionChanged="Setting_Changed">
+                                            <ComboBoxItem Content="Auto (matched to system RAM)"/>
+                                            <ComboBoxItem Content="16 GB Conservative (256 MB pools — Recommended)"/>
+                                            <ComboBoxItem Content="32 GB Profile (512 MB pools)"/>
+                                            <ComboBoxItem Content="64 GB Upstream Default (2048 MB pools)"/>
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="1" Style="{StaticResource InfoLabel}" Text="Ambient Light (VICTORY_AMBIENT):"/>
+                                        <ComboBox x:Name="cmbAmbient" Grid.Row="1" Grid.Column="1"
+                                                  Margin="0,3" SelectedIndex="1" SelectionChanged="Setting_Changed">
+                                            <ComboBoxItem Content="Off (game's raw output — dark indoors)"/>
+                                            <ComboBoxItem Content="0.6 (Neptune default stand-in)"/>
+                                            <ComboBoxItem Content="0.4 (subtle ambient)"/>
+                                            <ComboBoxItem Content="0.8 (bright ambient)"/>
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="2" Style="{StaticResource InfoLabel}" Text="Shader Compile Wait (ms):"/>
+                                        <ComboBox x:Name="cmbPipelineWait" Grid.Row="2" Grid.Column="1"
+                                                  Margin="0,3" SelectedIndex="0" SelectionChanged="Setting_Changed">
+                                            <ComboBoxItem Content="2500 ms (Neptune default)"/>
+                                            <ComboBoxItem Content="5000 ms"/>
+                                            <ComboBoxItem Content="10000 ms"/>
+                                        </ComboBox>
+
+                                        <TextBlock Grid.Row="3" Style="{StaticResource InfoLabel}" Text="Indirect Draws Mode:"/>
+                                        <ComboBox x:Name="cmbIndirectMode" Grid.Row="3" Grid.Column="1"
+                                                  Margin="0,3" SelectedIndex="0" SelectionChanged="Setting_Changed">
+                                            <ComboBoxItem Content="3 — CPU-sanitized (Neptune safe default)"/>
+                                            <ComboBoxItem Content="0 — Clamp all indirect draws"/>
+                                            <ComboBoxItem Content="2 — Raw unchecked (can hang GPU)"/>
+                                        </ComboBox>
+                                    </Grid>
+
+                                    <CheckBox x:Name="chkOcean" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed" Margin="0,4">
+                                        <TextBlock Text="Ocean physics readback (VICTORY_OCEAN_READBACK=1 — boats &amp; swimming)" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="chkOverlay" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed" Margin="0,4">
+                                        <TextBlock Text="In-game performance overlay (VICTORY_OVERLAY=1, toggle F10)" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="chkSafeCopy" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed" Margin="0,4">
+                                        <TextBlock Text="Disable fast memory copy (VICTORY_FAST_COPY=0 — avoids guard-page faults)" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="chkDred" IsChecked="True" Checked="Setting_Changed" Unchecked="Setting_Changed" Margin="0,4">
+                                        <TextBlock Text="Enable D3D12 DRED GPU fault breadcrumbs (VICTORY_D3D12_DRED=1)" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="chkFrametime" IsChecked="False" Checked="Setting_Changed" Unchecked="Setting_Changed" Margin="0,4">
+                                        <TextBlock Text="Dump frametime.csv to cache (VICTORY_FRAMETIME_DUMP=1)" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="chkDiscord" IsChecked="False" Checked="Setting_Changed" Unchecked="Setting_Changed" Margin="0,4">
+                                        <TextBlock Text="Discord Rich Presence (VICTORY_DISCORD=1)" Foreground="{StaticResource TextPrimaryBrush}" FontSize="12"/>
+                                    </CheckBox>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Unsupported Features Card (Honest Reporting) -->
+                            <Border Style="{StaticResource CardPanel}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionHeader}" Text="Unavailable features"/>
+                                    <TextBlock Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" LineHeight="18">
+                                        <Run Text="• Ray-Traced Lighting: " FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        <Run Text="Unavailable — Neptune does not run hardware ray-traced light; ambient pass substitutes."/>
+                                        <LineBreak/>
+                                        <Run Text="• Vulkan / OpenGL / Software WARP Play: " FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        <Run Text="Unsupported — Neptune targets Direct3D 12 (SM 6.6) only."/>
+                                        <LineBreak/>
+                                        <Run Text="• Intel UHD Wave16 Shader Mode: " FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        <Run Text="Unavailable — Neptune's shader translator emits Wave64 or paired Wave32 (requires WaveLaneCountMax ≥ 32) and Mesh Shaders."/>
+                                        <LineBreak/>
+                                        <Run Text="• OptiScaler / Frame Generation: " FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        <Run Text="Unavailable unless an external PC OptiScaler release folder is supplied."/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
+
+            <!-- Right Panel - System Info, Emulator Core & Diagnostic Log -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- System Info -->
+                <Border Grid.Row="0" Style="{StaticResource CardPanel}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="System hardware"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="78"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Style="{StaticResource InfoLabel}" Text="CPU"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="txtCPU" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                            <TextBlock Grid.Row="1" Style="{StaticResource InfoLabel}" Text="GPU"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="txtGPU" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                            <TextBlock Grid.Row="2" Style="{StaticResource InfoLabel}" Text="D3D12"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="txtD3D12Caps" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                            <TextBlock Grid.Row="3" Style="{StaticResource InfoLabel}" Text="RAM"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="txtRAM" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                            <TextBlock Grid.Row="4" Style="{StaticResource InfoLabel}" Text="OS"/>
+                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="txtOS" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Emulator Core Status -->
+                <Border Grid.Row="1" Style="{StaticResource CardPanel}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Emulator core"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="78"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                                <RowDefinition/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Style="{StaticResource InfoLabel}" Text="Engine"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="txtEnginePath" Style="{StaticResource InfoValue}" TextWrapping="Wrap" Text="Searching..."/>
+
+                            <TextBlock Grid.Row="1" Style="{StaticResource InfoLabel}" Text="Build"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="txtRuntime" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+
+                            <TextBlock Grid.Row="2" Style="{StaticResource InfoLabel}" Text="Status"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="txtEngineStatus" Style="{StaticResource InfoValue}" Foreground="{StaticResource WarningBrush}" Text="Checking..."/>
+
+                            <TextBlock Grid.Row="3" Style="{StaticResource InfoLabel}" Text="Cache"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="txtCacheDir" Style="{StaticResource InfoValue}" TextWrapping="Wrap"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Diagnostic Log Panel -->
+                <Border Grid.Row="2" Style="{StaticResource CardPanel}" Margin="0">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="Diagnostic log" Margin="0"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Export diagnostics" Style="{StaticResource SecondaryButton}"
+                                        Padding="8,2" FontSize="11" Margin="0,0,6,0"
+                                        Click="BtnExportDiagnostics_Click"/>
+                                <Button Content="Copy" Style="{StaticResource SecondaryButton}"
+                                        Padding="8,2" FontSize="11" Margin="0,0,6,0"
+                                        Click="BtnCopyLog_Click"/>
+                                <Button Content="Clear" Style="{StaticResource SecondaryButton}"
+                                        Padding="8,2" FontSize="11"
+                                        Click="BtnClearLog_Click"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBox x:Name="txtLog"
+                                 Background="{StaticResource BgDarkBrush}"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 BorderBrush="{StaticResource BorderBrush}"
+                                 BorderThickness="1"
+                                 FontSize="11" FontFamily="Consolas"
+                                 IsReadOnly="True"
+                                 TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Disabled"
+                                 Padding="8"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Status Bar -->
+        <Border Grid.Row="2" Background="{StaticResource BgMediumBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0"
+                Padding="24,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="txtStatusBar" Text="Ready"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="12" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="11" VerticalAlignment="Center"
+                           Text="Neptune VI · GPL-3.0-or-later · Not affiliated with Rockstar Games"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
