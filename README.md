@@ -1,97 +1,67 @@
 <p align="center"><img src="docs/assets/jupiter-vi-banner.png" alt="Jupiter-VI logo above a neon coastal city, with the planet Jupiter filling the sky" width="100%"></p>
 
-# Jupiter-VI
+<h1 align="center">Jupiter-VI</h1>
 
-Jupiter-VI is an open-source experimental Xbox emulator project with a
-Windows frontend exploring hardware-aware configuration and GTA VI
-compatibility.
-It is based on Neptune and VIctory.
+<p align="center">An experimental, open-source Windows frontend and emulator research project.</p>
 
-[**⬇ Download for Windows**](https://github.com/haxtation/Jupiter-VI/releases/latest) ·
-[Build from source](docs/BUILDING.md)
+<p align="center">
+  <a href="https://github.com/haxtation/Jupiter-VI/releases/latest"><strong>⬇ Download for Windows</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/BUILDING.md">Build from source</a>
+</p>
 
-> **Experimental compatibility:** GTA VI compatibility has not been verified
-> to launch successfully. A build, folder check, or emulator process start is
-> not evidence of a successful game launch.
+<p align="center">
+  <a href="https://github.com/haxtation/Jupiter-VI/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/haxtation/Jupiter-VI/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/haxtation/Jupiter-VI/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/haxtation/Jupiter-VI?display_name=tag"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg"></a>
+</p>
 
-The launcher can open on systems with integrated graphics for diagnostics,
-but emulator commands require a D3D12 adapter that reports non-UMA (dedicated
-graphics memory architecture). Required shader and pipeline capabilities are
-checked separately. See [hardware compatibility](docs/COMPATIBILITY.md).
+> **Experimental compatibility:** GTA VI has **not** been verified to launch successfully. A valid folder, detected hardware, a passing build, or an emulator process starting does not establish successful gameplay.
 
-The current HLE does not provide an authorized Xbox account or store service.
-Account-dependent operations and game/add-on license queries fail closed.
-Titles that require those services stop there. No account, entitlement, DRM, or
-console-security bypass is provided.
+Jupiter-VI is based on Neptune and VIctory. The Windows frontend helps users inspect graphics capabilities, configure the emulator, and collect diagnostics. The project does not include game files, firmware, keys, an Xbox account or store service, or a verified game-boot path.
 
-No game files, firmware, keys, or other proprietary game data are included.
-Use only software and materials you are authorized to use. This project is not
-affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
+## See the application
 
-## Current status
+These are genuine captures of the released **v0.1.1** Windows application. This machine uses Intel UHD integrated graphics, which the frontend reports as unsupported for emulator execution. The launch and warm-up actions are disabled; no game launch was attempted.
 
-- Windows WPF frontend and the Rust Victory-derived emulator core build from
-  this repository.
-- The frontend has dedicated Home, Game Setup, Hardware, Diagnostics,
-  Tutorial, Settings, and About pages. Its DXGI GPU picker remembers the
-  selected adapter LUID and passes that same adapter to the core; a stale
-  selection is not silently replaced.
-- Emulator data and caches default to a writable portable folder beside the
-  launcher. Settings lets users choose another drive, while the small app
-  configuration remains in the user's Windows profile. The development helper
-  redirects build caches and temporary files to E: on this checkout.
-- The current graphics backend uses Direct3D 12. D3D12 availability alone
-  does not mean a host supports the shader operations or pipelines a title
-  needs.
-- The current Intel UHD adapter reports Wave16 and no mesh shaders. Shader
-  execution checks that require Wave32 are skipped with an explicit hardware
-  limitation; the passing workspace tests do not verify GTA VI launch. See
-  [compatibility](docs/COMPATIBILITY.md) for the source-backed capability
-  requirements and limits.
-- The interface does not currently provide a real host FPS limiter, general
-  resolution scaling, user profiles, or a verified installer.
-- The launcher can export a locally saved diagnostics ZIP after showing a
-  sanitized preview. It never uploads the archive.
-- A Windows x64 portable package can be built with
-  [the packaging script](scripts/package-windows.ps1). The package is
-  self-contained for .NET; emulator GPU and Windows graphics requirements
-  still apply.
-- Previous Neptune package notes describe a different build and one reported
-  test configuration. They are retained for attribution and historical
-  context in [docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt); those reports
-  are not verification of this source revision.
+<p align="center"><strong>Home — the unsupported GPU state and experimental compatibility notice</strong><br><img src="docs/assets/screenshots/home.png" alt="Jupiter-VI v0.1.1 Home page on Intel UHD. The app says a dedicated non-UMA GPU is required, GTA VI launch is unverified, and emulator actions are disabled." width="100%"></p>
 
-## Download and run on Windows
+<p align="center"><strong>Hardware — detected host and D3D12 capabilities</strong><br><img src="docs/assets/screenshots/hardware.png" alt="Jupiter-VI Hardware page showing Intel UHD integrated graphics, D3D12 feature level 12_0, shader model 6.6, Wave16, and no mesh shaders; the page explains these limits." width="100%"></p>
 
-Download the `Jupiter-VI-Windows-x64.zip` portable package from
-[GitHub Releases](https://github.com/haxtation/Jupiter-VI/releases/latest).
-Extract the entire ZIP to a folder you can write to. The launcher is
-`JupiterVI.exe` at the ZIP root; run it there and keep the adjacent
-`victory.exe` and runtime files in place. No separate .NET installation is
-required by this self-contained package. The host OS and driver must provide
-the Direct3D 12 shader features required by the selected graphics paths; a
-working D3D12 device alone is not sufficient.
+<p align="center"><strong>Tutorial — setup and compatibility guidance</strong><br><img src="docs/assets/screenshots/tutorial.png" alt="Jupiter-VI tutorial page explaining hardware checks, game-folder validation, profiles, shader warming, launch results, and diagnostics." width="100%"></p>
 
-The executable is not code-signed. Windows SmartScreen may show a warning for
-an unsigned experimental application. Verify that the ZIP came from the
-Jupiter-VI GitHub Releases page before choosing to run it.
+<p align="center"><strong>About — project links and notices</strong><br><img src="docs/assets/screenshots/about.png" alt="Jupiter-VI About page with links to the repository, issues, Windows release, README, license, and affiliation notice." width="100%"></p>
 
-On first use, choose the folder containing a game installation you are legally
-authorized to use. The launcher's folder checks only look for expected files;
-they do not verify ownership or game compatibility. This project does not
-provide a game, firmware, keys, account, or store service.
+## What the current release provides
 
-To report a problem, use the repository's
-[GitHub Issues](https://github.com/haxtation/Jupiter-VI/issues) and include
-the relevant steps and error text. The launcher can export a diagnostics ZIP;
-review its sanitized preview for private information before attaching it. See
-[diagnostics instructions](docs/DIAGNOSTICS.md).
+- A Windows WPF frontend with Home, Game Setup, Hardware, Diagnostics, Tutorial, Settings, and About pages.
+- Host capability reporting and a DXGI adapter picker. The selected adapter LUID is passed to the core; a stale selection is not silently replaced.
+- Emulator data and caches default to a writable portable folder beside the launcher. Settings can move these data folders to another drive; the small GUI configuration remains in the Windows user profile.
+- Diagnostic export with a preview so users can review the report before sharing it.
+- A Rust Victory-derived core using Direct3D 12. A working D3D12 device alone is not enough: shader and pipeline requirements are checked separately.
 
-## Build on Windows
+The interface does not currently provide a real host FPS limiter, general resolution scaling, user profiles, or a verified installer. Account-dependent and game/add-on license queries fail closed; the project does not bypass account services, DRM, licensing, or console security.
 
-Requirements: Windows x64, Visual Studio Build Tools with MSVC and the Windows
-SDK, Rust 1.98.1 (pinned in `rust-toolchain.toml`), and the .NET 8 SDK with
-Windows Desktop support.
+## Download and run
+
+1. Download the `Jupiter-VI-Windows-x64.zip` portable package from the [latest GitHub Release](https://github.com/haxtation/Jupiter-VI/releases/latest).
+2. Extract the **entire** ZIP to a writable folder. Start `JupiterVI.exe` at the extracted folder's root and keep `victory.exe` and the other package files beside it. The package is self-contained for .NET; Windows graphics and emulator hardware requirements still apply.
+3. Windows SmartScreen may warn because this experimental application is unsigned. Check that the ZIP came from the Jupiter-VI Releases page before deciding to run it.
+4. In Game Setup, select the folder containing a game copy you are legally authorized to use. Folder checks only look for expected files; they do not verify ownership or compatibility.
+
+No game files, firmware, keys, or other proprietary game data are distributed here.
+
+## Hardware and compatibility
+
+The emulator core currently requires a **dedicated, non-UMA Direct3D 12 adapter** and the graphics capabilities used by its active rendering paths. The launcher can open on integrated graphics for inspection, but it refuses emulator commands when no dedicated adapter is confirmed. Integrated graphics, software adapters, and unknown adapters are not supported for execution.
+
+Compatibility is title- and path-specific. For example, the released app on Intel UHD reports Wave16 and no mesh shaders. Wave16 cannot run current required Wave32 shader paths, and missing mesh shaders can prevent rendering pipelines. Choosing a lower console profile does not add either capability. See [hardware compatibility](docs/COMPATIBILITY.md) for the source-backed requirements and current limits.
+
+**GTA VI compatibility is experimental and has not been verified to launch successfully.** The prior Neptune package notes describe another build and a reported test configuration; they are retained for attribution and historical context in [docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt), not as verification of this version.
+
+## Build from source
+
+For the complete, reproducible Windows build and portable-package commands, see [Build instructions](docs/BUILDING.md). In brief, a Windows x64 build needs Visual Studio Build Tools with MSVC and the Windows SDK, Rust 1.98.1 (pinned in `rust-toolchain.toml`), and the .NET 8 SDK with Windows Desktop support:
 
 ```powershell
 . .\scripts\dev-env.ps1
@@ -99,33 +69,28 @@ cargo build --release -p victory
 dotnet build .\gui\JupiterVI.csproj -c Release
 ```
 
-The helper puts Cargo output in `E:\JupiterVIData\cargo-target`; WPF output
-and intermediates stay in this E: checkout. To create the portable ZIP, run
-the exact command in [Build instructions](docs/BUILDING.md). Builds and
-packaging do not verify title launch behavior.
+The repository's development helper redirects Cargo output to `E:\JupiterVIData\cargo-target`; WPF output and intermediates remain in this checkout. Use the exact command in [docs/BUILDING.md](docs/BUILDING.md), which invokes [`scripts/package-windows.ps1`](scripts/package-windows.ps1), to create the portable ZIP. A successful build is not evidence of game compatibility.
+
+## Report a problem
+
+Open a [GitHub Issue](https://github.com/haxtation/Jupiter-VI/issues) with the steps to reproduce, the exact error, and relevant host capability details. Use the launcher's **Export diagnostics** action when useful. Review the preview and remove private information before attaching the report. See [diagnostics instructions](docs/DIAGNOSTICS.md).
 
 ## Documentation
 
-- [Build instructions](docs/BUILDING.md)
 - [First-run setup](docs/SETUP.md)
-- [Compatibility status](docs/COMPATIBILITY.md)
+- [Compatibility status and hardware requirements](docs/COMPATIBILITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Diagnostics export](docs/DIAGNOSTICS.md)
 - [Launcher configuration](docs/CONFIGURATION.md)
+- [Build and portable packaging](docs/BUILDING.md)
 - [Release process](docs/RELEASE.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security reporting](SECURITY.md)
 - [Asset policy](docs/asset-policy.md)
+- [Source code](https://github.com/haxtation/Jupiter-VI)
 
 ## Credits and license
 
-This work retains the GPL-3.0-or-later license and the original project
-attributions. It is based on Marvisak/VIctory and includes work from Neptune
-(Traffic and imgone), fxceless, myokex, soldsawn, Belobug, ShakiraRED-dt,
-ZSlayerHQ, JoshuuDev, skornuta, Trexies, zm0kie, and other contributors. See
-[docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt) and
-[docs/UPSTREAM-README.md](docs/UPSTREAM-README.md) for the inherited attribution
-details. Dependencies and third-party components retain their own licenses.
+Jupiter-VI retains the GPL-3.0-or-later license and upstream attributions. It is based on Marvisak/VIctory and includes work from Neptune (Traffic and imgone), fxceless, myokex, soldsawn, Belobug, ShakiraRED-dt, ZSlayerHQ, JoshuuDev, skornuta, Trexies, zm0kie, and other contributors. See [docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt) and [docs/UPSTREAM-README.md](docs/UPSTREAM-README.md) for inherited attribution details. Dependencies and third-party components retain their own licenses; see [LICENSE](LICENSE).
 
-See [LICENSE](LICENSE). Do not redistribute proprietary game files, firmware,
-keys, or user data with this project.
+Jupiter-VI is not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, or Microsoft. Do not redistribute proprietary game files, firmware, keys, or user data with this project.
