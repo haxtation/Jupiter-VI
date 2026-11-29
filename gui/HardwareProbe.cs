@@ -242,7 +242,10 @@ namespace JupiterVI
                                                   (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
                                 ulong candidateLuid = unchecked((ulong)desc.AdapterLuid);
                                 bool selected = selectedAdapterLuid.HasValue && selectedAdapterLuid.Value == candidateLuid;
-                                if (!isSoftware && (selected ? true : !selectedAdapterLuid.HasValue && IsNonUmaAdapter(adapter)))
+                                // Honor an explicit selection even when it is a software adapter. The UI
+                                // exposes those adapters for diagnosis, and the probe must report the
+                                // exact selected LUID; HardwareCompatibility still refuses to run on it.
+                                if (selected || (!isSoftware && !selectedAdapterLuid.HasValue && IsNonUmaAdapter(adapter)))
                                 {
                                     gpuName = ExtractFixedString(desc.Description);
                                     gpuVendorId = desc.VendorId;
