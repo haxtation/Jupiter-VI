@@ -13,6 +13,22 @@ saving, it displays the exact text files that will be added to the ZIP:
   the local Victory data directory, when present; otherwise a status file says
   no crash log was found.
 
+Unhandled exception entries include the exception code, fault address, context
+RIP, faulting thread ID, module name/base/RVA, integer registers and flags, and
+best-effort host process/system memory and commit snapshots. The registered
+guest-memory totals cover tracked image ranges, mapped page views, virtual
+reservations, and large heap blocks; they are logical range sizes, not resident
+or committed byte counts. If an earlier host failure was logged, the crash
+entry records a short category (for example, Windows commit-limit error 1455)
+without duplicating raw error text that might contain a local path. Guest
+`OutputDebugString` content is omitted from logs and diagnostics; only its byte
+length is recorded. Breakpoint reports include the single opcode byte, not a
+code window.
+
+The emulator does not currently write a minidump. Diagnostics export contains
+text logs only; the exporter does not include game files, guest memory dumps,
+shader caches, saves, or raw emulator configuration.
+
 The exporter redacts known local directories, Windows absolute paths, user
 folder names, and common credential patterns. Redaction can remove useful
 context. Review the preview before saving or sharing the ZIP. It is saved only

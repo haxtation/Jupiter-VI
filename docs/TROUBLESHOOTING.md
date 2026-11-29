@@ -6,7 +6,11 @@ Check the GUI diagnostic log and the recent Victory crash log under
 `%LOCALAPPDATA%\victory\data\<title-id>\crashes.log`. Keep the emulator exit
 code and the full exception record. A crash inside the prepared guest image
 does not by itself identify a source function; matching guest symbols or
-additional debugging evidence are needed to resolve it.
+additional debugging evidence are needed to resolve it. Current exception
+reports include the loaded module base/RVA, context RIP, thread ID, registers,
+host commit snapshot, and tracked guest-range totals. A guest `INT3` is reported
+as a guest breakpoint; its cause still needs the preceding failure and guest
+control flow to be identified.
 Use **Export diagnostics** in the launcher to review and save a local ZIP with
 a sanitized hardware/settings summary, launcher log, and the last 400 lines of
 the newest Victory crash log. Inspect the preview before saving or sharing it.
