@@ -69,12 +69,22 @@ try {
         $vsInstall = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
         if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($vsInstall)) { throw "A Visual Studio installation with the MSVC x64 toolchain was not found." }
         $redistRoot = Join-Path $vsInstall "VC\Redist\MSVC"
-        $crtVersion = Get-ChildItem -LiteralPath $redistRoot -Directory -ErrorAction SilentlyContinue |
+        $crtVersions = Get-ChildItem -LiteralPath $redistRoot -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
-            Sort-Object { [version]$_.Name } -Descending |
-            Select-Object -First 1
-        if (-not $crtVersion) { throw "The MSVC x64 redistributable folder was not found under $redistRoot." }
-        $VCRuntimePath = Join-Path $crtVersion.FullName "x64\Microsoft.VC143.CRT\vcruntime140.dll"
+            Sort-Object { [version]$_.Name } -Descending
+        foreach ($crtVersion in $crtVersions) {
+            $runtimeCandidates = @(Get-ChildItem -LiteralPath $crtVersion.FullName -Filter "vcruntime140.dll" -File -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match '[\\/]x64[\\/]' })
+            $preferredRuntime = $runtimeCandidates | Where-Object { $_.FullName -match '[\\/]x64[\\/]Microsoft\.VC143\.CRT[\\/]vcruntime140\.dll$' } | Select-Object -First 1
+            $runtime = if ($preferredRuntime) { $preferredRuntime } else { $runtimeCandidates | Select-Object -First 1 }
+            if ($runtime) {
+                $VCRuntimePath = $runtime.FullName
+                break
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($VCRuntimePath)) {
+            throw "An x64 vcruntime140.dll was not found in the MSVC redistributables under $redistRoot; pass -VCRuntimePath with an approved x64 redistributable DLL."
+        }
     }
     $VCRuntimePath = (Resolve-Path -LiteralPath $VCRuntimePath -ErrorAction Stop).Path
     if (-not (Test-Path $VCRuntimePath -PathType Leaf)) { throw "Required app-local VC runtime is missing: $VCRuntimePath" }
