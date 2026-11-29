@@ -43,4 +43,7 @@ jobs:
           if-no-files-found: error
       # Includes xtask's repository_passes_policy, the asset-policy check.
       - name: Tests
-        run: cargo test --workspace --locked
+        # The Windows GPU crate exercises WARP/D3D12. Keep its native device
+        # tests serial on hosted software-renderer runners, which can crash
+        # under concurrent device creation even when individual tests pass.
+        run: cargo test --workspace --locked -- --test-threads=1
