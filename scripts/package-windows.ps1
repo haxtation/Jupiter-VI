@@ -127,7 +127,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\UPSTREAM-README.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\asset-policy.md") -Destination $packageDocs
     $commit = (& git rev-parse --short HEAD).Trim()
-    $workingTreeState = if ((& git status --porcelain).Trim()) { "dirty; includes uncommitted source changes" } else { "clean" }
+    $gitStatus = (& git status --porcelain | Out-String).Trim()
+    $workingTreeState = if ([string]::IsNullOrWhiteSpace($gitStatus)) { "clean" } else { "dirty; includes uncommitted source changes" }
     $dotnetSdkVersion = (& dotnet --version).Trim()
     $manifest = @(
         "Jupiter-VI Windows x64 portable package",
