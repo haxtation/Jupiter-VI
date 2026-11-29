@@ -1,0 +1,41 @@
+# Troubleshooting
+
+## Launch or initialization failed
+
+Check the GUI diagnostic log and the recent Victory crash log under
+`%LOCALAPPDATA%\victory\data\<title-id>\crashes.log`. Keep the emulator exit
+code and the full exception record. A crash inside the prepared guest image
+does not by itself identify a source function; matching guest symbols or
+additional debugging evidence are needed to resolve it.
+
+## GPU capability warning
+
+Direct3D 12 availability does not guarantee that the current shader
+translator can build every title pipeline. In particular, the current
+translator has no Wave16 lowering path, and mesh-shader pipelines require
+host mesh-shader support. A lower console profile does not add either
+capability. See [Compatibility](COMPATIBILITY.md).
+
+## Shader-cache warm fails
+
+Warming reads title shader containers and writes emulator caches. It may
+also ask the host driver to create compute pipelines. A nonzero warm-process
+exit means the GUI will stop before starting the game. A successful process
+exit is not proof that every shader translated or that the game is
+compatible; inspect the warm summary and diagnostic log.
+
+## FidelityFX DLL
+
+Only use a PC FidelityFX DLL that implements the API expected by this core
+and matches its Direct3D 12 interface. The current GUI does not validate
+exports or ABI before launch. Selecting an unrelated DLL can fail later in
+the emulator. Do not use a DLL merely because its filename contains
+`FidelityFX`.
+
+## Account or license lookup failed
+
+The current core does not provide platform sign-in or a store entitlement
+service. It returns an explicit no-default-user or offline-store error rather
+than manufacturing an account or license. There is no frontend workaround;
+the emulator would need an authorized platform integration to support those
+calls.
