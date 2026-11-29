@@ -63,6 +63,8 @@ package yet.
 - [Diagnostics export](docs/DIAGNOSTICS.md)
 - [Launcher configuration](docs/CONFIGURATION.md)
 - [Release process](docs/RELEASE.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security reporting](SECURITY.md)
 - [Asset policy](docs/asset-policy.md)
 
 ## Credits and license

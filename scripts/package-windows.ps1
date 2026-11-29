@@ -44,6 +44,8 @@ try {
     Copy-Item -LiteralPath $corePath -Destination (Join-Path $stage "launcher\victory.exe")
     Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE") -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repoRoot "README.md") -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $repoRoot "CONTRIBUTING.md") -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $repoRoot "SECURITY.md") -Destination $stage
     $packageDocs = Join-Path $stage "docs"
     New-Item -ItemType Directory -Path $packageDocs -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\BUILDING.md") -Destination $packageDocs
@@ -53,6 +55,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\TROUBLESHOOTING.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\RELEASE.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\NEPTUNE-README.txt") -Destination $packageDocs
+    Copy-Item -LiteralPath (Join-Path $repoRoot "docs\asset-policy.md") -Destination $packageDocs
     $packageScripts = Join-Path $stage "scripts"
     New-Item -ItemType Directory -Path $packageScripts -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\package-windows.ps1") -Destination $packageScripts
