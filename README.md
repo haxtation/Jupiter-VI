@@ -31,6 +31,9 @@ affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
   resolution scaling, user profiles, or a verified installer.
 - The launcher can export a locally saved diagnostics ZIP after showing a
   sanitized preview. It never uploads the archive.
+- A Windows x64 portable package can be built with
+  [the packaging script](scripts/package-windows.ps1); it requires the .NET 8
+  Windows Desktop Runtime and has not been verified on a clean PC.
 - Previous Neptune package notes describe a different build and one reported
   test configuration. They are retained for attribution and historical
   context in [docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt); those reports
@@ -58,6 +61,7 @@ package yet.
 - [Compatibility status](docs/COMPATIBILITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Diagnostics export](docs/DIAGNOSTICS.md)
+- [Release process](docs/RELEASE.md)
 - [Asset policy](docs/asset-policy.md)
 
 ## Credits and license
