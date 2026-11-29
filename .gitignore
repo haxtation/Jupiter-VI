@@ -84,3 +84,7 @@ rustc-ice-*.txt
 *.swp
 Thumbs.db
 .DS_Store
+
+# Generated launcher test outputs
+/gui.tests/bin/
+/gui.tests/obj/

@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace NeptuneVI
+namespace JupiterVI
 {
     public partial class App : Application
     {

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>JupiterVI</RootNamespace>
+    <AssemblyName>JupiterVI</AssemblyName>
+    <AssemblyTitle>Jupiter-VI</AssemblyTitle>
+    <Product>Jupiter-VI</Product>
+    <Company>Jupiter-VI contributors</Company>
+    <ApplicationIcon>jupiter.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <Description>Jupiter-VI - experimental Windows emulator frontend</Description>
+    <Copyright>GPL-3.0-or-later</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="jupiter.ico" />
+  </ItemGroup>
+
+</Project>

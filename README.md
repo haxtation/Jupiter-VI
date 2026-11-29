@@ -2,8 +2,9 @@
 
 # Jupiter-VI
 
-Jupiter-VI is an open-source experimental Xbox emulator project exploring
-GTA VI compatibility, hardware-aware configuration, and a Windows frontend.
+Jupiter-VI is an open-source experimental Xbox emulator project with a
+Windows frontend exploring hardware-aware configuration and GTA VI
+compatibility.
 It is based on Neptune and VIctory.
 
 [**⬇ Download for Windows**](https://github.com/haxtation/Jupiter-VI/releases/latest) ·
@@ -12,6 +13,11 @@ It is based on Neptune and VIctory.
 > **Experimental compatibility:** GTA VI compatibility has not been verified
 > to launch successfully. A build, folder check, or emulator process start is
 > not evidence of a successful game launch.
+
+The launcher can open on systems with integrated graphics for diagnostics,
+but emulator commands require a D3D12 adapter that reports non-UMA (dedicated
+graphics memory architecture). Required shader and pipeline capabilities are
+checked separately. See [hardware compatibility](docs/COMPATIBILITY.md).
 
 The current HLE does not provide an authorized Xbox account or store service.
 Account-dependent operations and game/add-on license queries fail closed.
@@ -38,8 +44,9 @@ affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
 - The launcher can export a locally saved diagnostics ZIP after showing a
   sanitized preview. It never uploads the archive.
 - A Windows x64 portable package can be built with
-  [the packaging script](scripts/package-windows.ps1); it requires the .NET 8
-  Windows Desktop Runtime and has not been verified on a clean PC.
+  [the packaging script](scripts/package-windows.ps1). The package is
+  self-contained for .NET; emulator GPU and Windows graphics requirements
+  still apply.
 - Previous Neptune package notes describe a different build and one reported
   test configuration. They are retained for attribution and historical
   context in [docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt); those reports
@@ -50,10 +57,11 @@ affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
 Download the `Jupiter-VI-Windows-x64.zip` portable package from
 [GitHub Releases](https://github.com/haxtation/Jupiter-VI/releases/latest).
 Extract the entire ZIP to a folder you can write to. The launcher is
-`NeptuneVI.exe` at the ZIP root; run it there and keep the adjacent
+`JupiterVI.exe` at the ZIP root; run it there and keep the adjacent
 `victory.exe` and runtime files in place. No separate .NET installation is
-required by this self-contained package. Windows provides the Direct3D 12
-system components.
+required by this self-contained package. The host OS and driver must provide
+the Direct3D 12 shader features required by the selected graphics paths; a
+working D3D12 device alone is not sufficient.
 
 The executable is not code-signed. Windows SmartScreen may show a warning for
 an unsigned experimental application. Verify that the ZIP came from the
@@ -78,7 +86,7 @@ Windows Desktop support.
 
 ```powershell
 cargo build --release -p victory
-dotnet build .\gui\NeptuneVI.csproj -c Release
+dotnet build .\gui\JupiterVI.csproj -c Release
 ```
 
 The basic Rust build writes `target\release\victory.exe`; the WPF frontend

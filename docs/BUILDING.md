@@ -18,7 +18,7 @@ From the project root:
 
 ```powershell
 cargo build --release -p victory
-dotnet build .\gui\NeptuneVI.csproj -c Release
+dotnet build .\gui\JupiterVI.csproj -c Release
 ```
 
 The Rust executable is written to `target\release\victory.exe`. The WPF
@@ -32,15 +32,24 @@ Run this from the repository root on Windows:
 .\scripts\package-windows.ps1
 ```
 
+For a reproducible package build, use the same x64 MSVC redistributable DLL
+each time. The script records its SHA-256 in `PACKAGE-INFO.txt`. If that DLL
+is stored outside Visual Studio's redistributable directory, pass its path
+explicitly with `-VCRuntimePath <path-to-vcruntime140.dll>`.
+
 The script explicitly builds the Rust core for `x86_64-pc-windows-msvc` and
 publishes the WPF launcher as a self-contained `win-x64` application. It puts
-`NeptuneVI.exe`, `victory.exe`, the .NET runtime files, and the directly
+`JupiterVI.exe`, `victory.exe`, the .NET runtime files, and the directly
 required Microsoft `VCRUNTIME140.dll` at the ZIP root. No extra configuration
 file is needed for defaults; the GUI creates per-user settings under
-`%LOCALAPPDATA%\NeptuneVI` when saved. Windows supplies the D3D12 system DLLs.
+`%LOCALAPPDATA%\JupiterVI` when saved. If the prior Neptune-named settings
+file exists, it is read without moving or deleting it and copied into the new
+settings file only when the user saves. A D3D12 Agility runtime is copied from
+the Rust build output when present. If it is absent, the host OS and driver
+must supply the needed D3D12 features; D3D12 availability alone is not enough.
 
 The output is `artifacts\Jupiter-VI-Windows-x64.zip`, with a SHA-256 sidecar.
-Extract the complete archive and run `NeptuneVI.exe` from that extracted
+Extract the complete archive and run `JupiterVI.exe` from that extracted
 folder. Do not move the EXE by itself. The ZIP has a short root-level
 `README.txt` with launch and compatibility instructions. It includes the
 project license and retained upstream attribution documents, but excludes

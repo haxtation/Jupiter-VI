@@ -14,11 +14,11 @@ using System.Windows.Media;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
-namespace NeptuneVI
+namespace JupiterVI
 {
     public partial class MainWindow : Window
     {
-        private const string ConfigFileName = "neptune_gui_config.json";
+        private const string ConfigFileName = "jupiter_gui_config.json";
         private const int CurrentConfigVersion = 1;
         private static readonly Regex AbsolutePathLine = new(@"(?i)(?:\b[A-Z]:\\|\\\\)[^\r\n]+", RegexOptions.Compiled);
         private static readonly Regex UserFolderName = new(@"(?i)(\\Users\\)[^\\/\s]+", RegexOptions.Compiled);
@@ -34,6 +34,7 @@ namespace NeptuneVI
         private bool _configReadOnly;
         private Process? _activeProcess;
         private HardwareInfo? _hw;
+        private string _fsrRuntimeStatus = "Not attempted";
 
         // Core title archives expected by the GTA VI Xbox Series dump;
         // MicrosoftGame.Config & title DLLs are also checked dynamically.
@@ -61,14 +62,21 @@ namespace NeptuneVI
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            bool firstRun = !File.Exists(GetConfigPath());
-            Log("Neptune VI GUI starting...");
+            bool hasCurrentConfig = File.Exists(GetConfigPath());
+            bool migrateLegacyConfig = !hasCurrentConfig && File.Exists(GetLegacyConfigPath());
+            bool firstRun = !hasCurrentConfig && !migrateLegacyConfig;
+            Log("Jupiter-VI launcher starting...");
             LoadSystemInfo();
             await FindVictoryExeAsync();
             LoadConfig();
             UpdateSetupInfo();
             await RefreshCacheSizeAsync();
             _isLoaded = true;
+            if (migrateLegacyConfig)
+            {
+                SaveConfig();
+                Log("Previous settings were copied into Jupiter-VI's settings folder. The original Neptune-named configuration remains untouched.");
+            }
             Log("Initialization complete.");
             if (firstRun)
                 RunSetupWizard(isFirstRun: true);
@@ -106,13 +114,17 @@ namespace NeptuneVI
         {
             _hw = HardwareProbe.Collect();
 
-            txtCPU.Text = $"{_hw.CpuName} ({_hw.LogicalCores} threads)";
-
             double vramMb = _hw.DedicatedVramBytes / (1024.0 * 1024.0);
             double sharedGb = _hw.SharedSystemBytes / (1024.0 * 1024.0 * 1024.0);
-            txtGPU.Text = _hw.DedicatedVramBytes > 0
-                ? $"{_hw.GpuName} ({vramMb:F0} MB dedicated, {sharedGb:F1} GB shared)"
-                : _hw.GpuName;
+            string driver = _hw.DriverVersion == 0
+                ? "driver version unavailable"
+                : $"driver {_hw.DriverVersionDisplay}";
+            txtCPU.Text = $"{_hw.CpuName} ({_hw.CpuArchitecture}, {_hw.LogicalCores} logical processors)";
+            txtGPU.Text = $"{_hw.GpuName} · vendor 0x{_hw.GpuVendorId:X4} · {driver} · {vramMb:F0} MB dedicated / {sharedGb:F1} GB shared · {(_hw.HasDedicatedGpu ? "non-UMA" : "not confirmed dedicated")}";
+            txtGPU.ToolTip = _hw.HasDedicatedGpu
+                ? $"The launcher selected this non-UMA adapter (LUID {_hw.GpuAdapterLuid:X16}) using D3D12_FEATURE_ARCHITECTURE1. The core receives the same adapter LUID and verifies it before creating the emulator device."
+                : "No adapter passed the D3D12 non-UMA architecture check. The launcher remains available for diagnostics, but the emulator core will refuse to run on an integrated, software, or unknown adapter.";
+            txtRAM.ToolTip = "Available system RAM is a point-in-time reading. Shared GPU memory is part of system memory, not dedicated VRAM. The project has no verified minimum RAM/VRAM requirement for a game.";
 
             if (_hw.D3D12Available)
             {
@@ -123,7 +135,7 @@ namespace NeptuneVI
                     ? $"Wave {_hw.WaveLaneMin}..{_hw.WaveLaneMax}"
                     : "Wave unknown";
                 string meshStr = _hw.MeshShaderTier > 0 ? "Mesh OK" : "No Mesh Shaders";
-                txtD3D12Caps.Text = $"{smStr} · {waveStr} · {meshStr}";
+                txtD3D12Caps.Text = $"D3D12 FL 12_0 · {smStr} · {waveStr} · {meshStr}";
             }
             else
             {
@@ -135,43 +147,30 @@ namespace NeptuneVI
             txtRAM.Text = $"{availGb:F1} GB free / {totalGb:F1} GB total";
             txtOS.Text = _hw.OsDisplay;
 
-            // Select conservative RAM profile for <= 24 GB machines
-            if (totalGb > 0 && totalGb < 24)
-                cmbRamProfile.SelectedIndex = 1; // 16 GB conservative
-            else if (totalGb < 48)
-                cmbRamProfile.SelectedIndex = 2; // 32 GB
-            else
-                cmbRamProfile.SelectedIndex = 3; // 64 GB
+            // These presets tune host-side pools only. Auto also considers a
+            // low current free-RAM snapshot; it is not a minimum game requirement.
+            cmbRamProfile.SelectedIndex = HardwareCompatibility.SelectMemoryProfile(
+                _hw.TotalRamBytes, _hw.AvailableRamBytes);
 
-            // Honest hardware assessment for Intel / iGPU systems
             var notes = new List<string>();
             if (_hw.IsIntelCpu)
             {
-                notes.Add("Intel CPU detected: Neptune emulates Zen-2 instructions (CLZERO, MONITORX/MWAITX, INSERTQ) via its vectored handler.");
+                notes.Add("Intel CPU detected: the core emulates selected Zen-2 instructions (CLZERO, MONITORX/MWAITX, INSERTQ) via its vectored handler.");
             }
-            if (_hw.IsIntelIntegratedGpu || (_hw.WaveLaneMax > 0 && _hw.WaveLaneMax < 32) || _hw.MeshShaderTier == 0)
+            var compatibility = HardwareCompatibility.Assess(_hw);
+            txtReadinessSummary.Text = $"Host graphics assessment: {compatibility.Summary}. This is not a game-compatibility result.";
+            if (compatibility.Status == HardwareCompatibilityStatus.Experimental)
             {
-                var reasons = new List<string>();
-                if (_hw.WaveLaneMax > 0 && _hw.WaveLaneMax < 32)
-                    reasons.Add($"max wave size is {_hw.WaveLaneMax} (Neptune's shader translator only targets Wave64 or paired Wave32)");
-                if (_hw.MeshShaderTier == 0)
-                    reasons.Add("hardware lacks Mesh Shaders");
-                if (_hw.DedicatedVramBytes < 4UL * 1024 * 1024 * 1024)
-                    reasons.Add($"only {vramMb:F0} MB dedicated VRAM (Neptune targets 16 GB discrete NVIDIA VRAM)");
-
-                string reasonText = reasons.Count > 0 ? string.Join("; ", reasons) : "integrated graphics detected";
-                txtHardwareWarning.Text = $"⚠ Hardware Limitation ({_hw.GpuName}): {reasonText}. " +
-                    "PE preparation and import binding work normally, but full 3D GPU execution is expected to fail or stall on unsupported shader/pipeline features.";
+                hardwareWarningBox.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                txtHardwareWarning.Text = string.Join(Environment.NewLine, compatibility.Reasons);
                 hardwareWarningBox.Visibility = Visibility.Visible;
-                notes.Add($"GPU warning: {reasonText}");
+                notes.Add($"Host graphics assessment: {compatibility.Status}: {string.Join("; ", compatibility.Reasons)}");
             }
 
-            if (_hw.D3D12Available && _hw.SupportsSm66)
-                txtReadinessSummary.Text = "D3D12 Feature Level 12_0 + Shader Model 6.6 detected. Conservative 16 GB settings pre-selected.";
-            else
-                txtReadinessSummary.Text = $"D3D12 status: {txtD3D12Caps.Text}.";
-
-            Log($"System: {_hw.CpuName} | {_hw.GpuName} | {txtD3D12Caps.Text} | {availGb:F1}/{totalGb:F1} GB RAM");
+            Log($"System: {_hw.CpuName} ({_hw.CpuArchitecture}, {_hw.LogicalCores} logical processors) | {_hw.GpuName} | {txtD3D12Caps.Text} | {availGb:F1}/{totalGb:F1} GB RAM");
             foreach (var n in notes)
                 Log($"Note: {n}");
         }
@@ -188,7 +187,7 @@ namespace NeptuneVI
                 Path.Combine(guiDir, "..", "victory.exe"),
                 Path.Combine(guiDir, "..", "..", "target", "release", "victory.exe"),
                 Path.Combine(guiDir, "..", "..", "..", "..", "target", "release", "victory.exe"),
-                Path.Combine(guiDir, "..", "Neptune_VI-main", "target", "release", "victory.exe"),
+                Path.Combine(guiDir, "..", "Jupiter-VI", "target", "release", "victory.exe"),
             };
 
             foreach (string candidate in searchPaths)
@@ -228,7 +227,7 @@ namespace NeptuneVI
             txtEngineStatus.Foreground = (SolidColorBrush)FindResource("ErrorBrush");
             txtRuntime.Text = "Unavailable";
             ShowError("Emulator Core Not Found",
-                $"Could not locate victory.exe next to {guiDir} or in target\\release\\. Build Neptune with 'cargo build --release -p victory'.");
+                $"Could not locate victory.exe next to {guiDir} or in target\\release\\. Build the core with 'cargo build --release -p victory'.");
             Log("⚠ victory.exe not found.");
         }
 
@@ -270,12 +269,16 @@ namespace NeptuneVI
         {
             string dir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NeptuneVI");
+                "JupiterVI");
             Directory.CreateDirectory(dir);
             return dir;
         }
 
         private static string GetConfigPath() => Path.Combine(GetAppDataDir(), ConfigFileName);
+
+        private static string GetLegacyConfigPath() => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NeptuneVI", "neptune_gui_config.json");
 
         private static string GetVictoryTomlPath() => Path.Combine(GetAppDataDir(), "victory.toml");
 
@@ -309,7 +312,7 @@ namespace NeptuneVI
                 string json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
                 WriteConfigAtomically(GetConfigPath(), json);
 
-                // Keep a matching victory.toml in %LOCALAPPDATA%\NeptuneVI\victory.toml
+                // Keep a matching victory.toml in %LOCALAPPDATA%\JupiterVI\victory.toml
                 // (outside the repo, satisfying victory-core's asset policy)
                 WriteVictoryToml(silent: true);
             }
@@ -360,7 +363,7 @@ namespace NeptuneVI
             {
                 string tomlPath = GetVictoryTomlPath();
                 var sb = new StringBuilder();
-                sb.AppendLine("# Auto-generated by Neptune VI GUI (outside repository)");
+                sb.AppendLine("# Auto-generated by Jupiter-VI (outside repository)");
                 sb.AppendLine("[paths]");
                 if (!string.IsNullOrEmpty(_gameDirPath))
                     sb.AppendLine($"game_dir = '{_gameDirPath.Replace("'", "''")}'");
@@ -384,7 +387,13 @@ namespace NeptuneVI
             try
             {
                 string configPath = GetConfigPath();
-                if (!File.Exists(configPath)) return;
+                if (!File.Exists(configPath))
+                {
+                    string legacyPath = GetLegacyConfigPath();
+                    if (!File.Exists(legacyPath)) return;
+                    configPath = legacyPath;
+                    Log("Found previous Neptune-named settings; loading them without deleting the original. The next save writes Jupiter-VI settings separately.");
+                }
 
                 string json = File.ReadAllText(configPath);
                 var config = JsonSerializer.Deserialize<Dictionary<string, string?>>(json);
@@ -449,6 +458,8 @@ namespace NeptuneVI
 
         private void Setting_Changed(object sender, RoutedEventArgs e)
         {
+            if (ReferenceEquals(sender, rbSeriesX) || ReferenceEquals(sender, rbSeriesS))
+                _fsrRuntimeStatus = "Not attempted for current selection";
             UpdateFsrUi();
             if (_isLoaded)
                 SaveConfig();
@@ -459,14 +470,21 @@ namespace NeptuneVI
             if (fsrPanel == null || rbSeriesS == null || txtFsrPath == null) return;
             fsrPanel.Visibility = rbSeriesS.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
+            var profile = HardwareCompatibility.ResolveConsoleProfile(rbSeriesS.IsChecked == true, _fsrDllPath);
+            txtEffectiveConsoleProfile.Text = profile.LaunchProfile == ConsoleProfile.SeriesS
+                ? $"Launch profile argument: Series S (DLL path exists; FidelityFX API status: {_fsrRuntimeStatus})"
+                : rbSeriesS.IsChecked == true
+                    ? "Launch profile argument: Series X (fallback; PC FidelityFX DLL is missing)"
+                    : "Launch profile argument: Series X";
+
             if (!string.IsNullOrEmpty(_fsrDllPath) && File.Exists(_fsrDllPath))
             {
-                txtFsrPath.Text = _fsrDllPath;
-                txtFsrPath.Foreground = (SolidColorBrush)FindResource("SuccessBrush");
+                txtFsrPath.Text = $"{_fsrDllPath} (exists; API compatibility checked when used)";
+                txtFsrPath.Foreground = (SolidColorBrush)FindResource("WarningBrush");
             }
             else
             {
-                txtFsrPath.Text = "Not selected — unavailable (Series X fallback applies unless a PC FidelityFX DLL is chosen)";
+                txtFsrPath.Text = "Not selected — Series S selection will use the Series X fallback";
                 txtFsrPath.Foreground = (SolidColorBrush)FindResource("WarningBrush");
             }
         }
@@ -536,6 +554,7 @@ namespace NeptuneVI
             if (dialog.ShowDialog(this) == true)
             {
                 _fsrDllPath = dialog.FileName;
+                _fsrRuntimeStatus = "Not attempted for selected DLL";
                 UpdateFsrUi();
                 SaveConfig();
                 Log($"Selected PC FidelityFX DLL: {_fsrDllPath}");
@@ -621,7 +640,7 @@ namespace NeptuneVI
             if (hasManifest)
                 sb.AppendLine($"✓ MicrosoftGame.Config present" + (!string.IsNullOrEmpty(titleId) ? $" (Title ID: {titleId})" : ""));
             else
-                sb.AppendLine("⚠ MicrosoftGame.Config missing (Neptune will fall back to Title ID 0)");
+                sb.AppendLine("⚠ MicrosoftGame.Config missing (the core will fall back to Title ID 0)");
 
             sb.AppendLine($"✓ Title DLLs: {foundDlls.Count}/{KnownTitleDlls.Length} present" +
                           (missingDlls.Count > 0 ? $" (missing: {string.Join(", ", missingDlls)})" : ""));
@@ -702,18 +721,21 @@ namespace NeptuneVI
             bool coreReady = _victoryExePath != null;
             bool gameReady = _isGameValid && _resolvedGameExeName != null;
 
-            btnLaunch.IsEnabled = _isBusy || (coreReady && gameReady);
-            btnVerifyCore.IsEnabled = !_isBusy && coreReady && gameReady;
-            btnWarmOnly.IsEnabled = !_isBusy && coreReady && gameReady;
+            bool gpuReady = _hw?.HasDedicatedGpu == true;
+            btnLaunch.IsEnabled = _isBusy || (coreReady && gameReady && gpuReady);
+            btnVerifyCore.IsEnabled = !_isBusy && coreReady && gameReady && gpuReady;
+            btnWarmOnly.IsEnabled = !_isBusy && coreReady && gameReady && gpuReady;
             btnInspectExe.IsEnabled = !_isBusy && coreReady && gameReady;
             btnCheckConfig.IsEnabled = !_isBusy && coreReady;
 
             if (_isBusy)
-                txtLaunchStatus.Text = "Emulator task running...";
+                txtLaunchStatus.Text = _activeProcess != null ? $"Emulator process active (PID {_activeProcess.Id})..." : "Preparing emulator process...";
             else if (!coreReady)
-                txtLaunchStatus.Text = "victory.exe not found — build Neptune first";
+                txtLaunchStatus.Text = "victory.exe not found — build the emulator core first";
             else if (!gameReady)
                 txtLaunchStatus.Text = "Select a valid game folder to enable launch";
+            else if (!gpuReady)
+                txtLaunchStatus.Text = "A confirmed dedicated GPU is required for emulator commands";
             else
                 txtLaunchStatus.Text = $"Ready ({_resolvedGameExeName})";
         }
@@ -726,7 +748,9 @@ namespace NeptuneVI
             {
                 if (_activeProcess != null && !_activeProcess.HasExited)
                 {
-                    Log("Terminating active Neptune process...");
+                    Log("Terminating active emulator process...");
+                    txtStatusBar.Text = $"Stopping emulator process (PID {_activeProcess.Id})...";
+                    UpdateStatusPill("Stopping", "WarningBrush");
                     try { _activeProcess.Kill(entireProcessTree: true); } catch { }
                 }
                 return;
@@ -775,23 +799,31 @@ namespace NeptuneVI
 
         private async Task RunVictoryLaunchAsync(bool execute)
         {
-            SetBusyState(true, execute ? "Running Neptune VI" : "Verifying Core & Bindings");
+            SetBusyState(true, execute ? "Starting emulator process" : "Verifying core & bindings");
+            string finalStatus = "Stopped";
             string gameExe = Path.Combine(_gameDirPath!, _resolvedGameExeName!);
             var env = BuildEnvironmentVariables();
 
-            // Series S only works if a PC FidelityFX DLL is actually present; otherwise fall back to Series X honestly
-            bool useSeriesS = rbSeriesS.IsChecked == true && !string.IsNullOrEmpty(_fsrDllPath) && File.Exists(_fsrDllPath);
-            if (rbSeriesS.IsChecked == true && !useSeriesS)
+            // Match the repository launcher scripts: Series S is requested
+            // only when an external PC FidelityFX DLL is available. Presence
+            // does not prove ABI compatibility; the core checks exports at use.
+            var profile = HardwareCompatibility.ResolveConsoleProfile(rbSeriesS.IsChecked == true, _fsrDllPath);
+            bool useSeriesS = profile.LaunchProfile == ConsoleProfile.SeriesS;
+            _fsrRuntimeStatus = useSeriesS ? "Not yet confirmed by core" : "Not used";
+            UpdateFsrUi();
+            if (profile.UsesFallback)
             {
-                Log("⚠ Series S requested without a PC FidelityFX DLL — falling back to Series X console profile (as play-zm.ps1 does).");
+                Log("⚠ Series S was selected, but no PC FidelityFX DLL is available. Effective runtime profile: Series X (same fallback used by the repository launcher scripts).");
             }
             string consoleArg = useSeriesS ? "series-s" : "series-x";
 
             Log("────────────────────────────────────────");
-            Log(execute ? "Launching Neptune VI (--execute)..." : "Running Core Prepare / Map / Bind Verification (no --execute)...");
+            Log(execute ? "Starting the emulator with --execute..." : "Running core prepare / map / bind verification (no --execute)...");
             Log($"  Core:    {_victoryExePath}");
             Log($"  Title:   {gameExe}");
             Log($"  Console: {consoleArg}");
+                if (rbSeriesS.IsChecked == true && useSeriesS)
+                    Log("  FidelityFX: external DLL selected; the core must load the five FidelityFX API exports at first use.");
 
             try
             {
@@ -821,12 +853,14 @@ namespace NeptuneVI
 
                 if (exitCode == 0)
                 {
+                    finalStatus = execute ? "Stopped — process exited (code 0); title boot not confirmed" : "Verification completed (code 0)";
                     Log(execute
-                        ? "Neptune process exited cleanly (code 0)."
+                        ? "Emulator process exited with code 0. This does not confirm the title reached gameplay."
                         : "✅ Core verification passed: executable prepared, DLLs mapped, and imports bound (code 0).");
                 }
                 else
                 {
+                    finalStatus = $"Failed — emulator process exited with code {exitCode}";
                     string hint = CheckForCrashLogHint();
                     string errText = $"victory.exe exited with code {exitCode}.{hint}";
                     Log($"❌ {errText}");
@@ -836,35 +870,39 @@ namespace NeptuneVI
             }
             catch (Exception ex)
             {
+                finalStatus = "Failed to start or run emulator process";
                 Log($"❌ Process error: {ex.Message}");
                 ShowError("Failed to Run Emulator", ex.Message);
             }
             finally
             {
-                SetBusyState(false, "Ready");
+                SetBusyState(false, finalStatus);
             }
         }
 
         private async Task RunSimpleVictoryCommandAsync(IReadOnlyList<string> arguments, string statusMsg, bool createNoWindow)
         {
             SetBusyState(true, statusMsg);
+            string finalStatus = "Stopped";
             var env = BuildEnvironmentVariables();
             Log($"Running: victory.exe {string.Join(" ", arguments.Select(QuoteForLog))}");
             try
             {
                 int code = await ExecuteVictoryProcessAsync(arguments, env, createNoWindow, tag: "victory");
+                finalStatus = code == 0 ? "Command completed (code 0)" : $"Failed — core command exited with code {code}";
                 Log($"Command finished (exit code {code}).");
                 if (code != 0)
                     ShowError("Command Failed", $"victory.exe {arguments} exited with code {code}. See Diagnostic Log.");
             }
             catch (Exception ex)
             {
+                finalStatus = "Failed to start or run core command";
                 Log($"❌ Error: {ex.Message}");
                 ShowError("Execution Error", ex.Message);
             }
             finally
             {
-                SetBusyState(false, "Ready");
+                SetBusyState(false, finalStatus);
             }
         }
 
@@ -894,11 +932,31 @@ namespace NeptuneVI
 
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start victory.exe.");
             _activeProcess = proc;
+            Dispatcher.Invoke(() =>
+            {
+                txtStatusBar.Text = $"Emulator process active (PID {proc.Id}); title boot is not confirmed.";
+                UpdateStatusPill("Process Active", "AccentBrush");
+                RefreshActionButtons();
+            });
             Log($"Started PID {proc.Id} [{tag}]");
 
             proc.OutputDataReceived += (_, ea) =>
             {
-                if (ea.Data != null) Dispatcher.Invoke(() => Log($"[{tag}] {ea.Data}"));
+                if (ea.Data != null) Dispatcher.Invoke(() =>
+                {
+                    Log($"[{tag}] {ea.Data}");
+                    if (ea.Data.Contains("host, for the title's upscaler", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _fsrRuntimeStatus = "PC FidelityFX API DLL loaded by the core";
+                        UpdateFsrUi();
+                    }
+                    else if (ea.Data.Contains("the PC FidelityFX DLL", StringComparison.OrdinalIgnoreCase) &&
+                             ea.Data.Contains("error", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _fsrRuntimeStatus = "Core reported a DLL load error";
+                        UpdateFsrUi();
+                    }
+                });
             };
             proc.ErrorDataReceived += (_, ea) =>
             {
@@ -940,7 +998,7 @@ namespace NeptuneVI
         {
             var env = new Dictionary<string, string>
             {
-                // Tuned Neptune switches from tools/play-zm.ps1
+                // Existing performance switches from the Victory launch script.
                 ["VICTORY_CARD_WINDOWS_MB"] = "4096",
                 ["VICTORY_BAKE_TEXTURES_MS"] = "10000",
                 ["VICTORY_EARLY_TEXTURES_MS"] = "40",
@@ -986,6 +1044,9 @@ namespace NeptuneVI
                 ["VICTORY_DATA_DIR"] = GetVictoryDataDir(),
             };
 
+            if (_hw?.HasDedicatedGpu == true)
+                env["VICTORY_GPU_LUID"] = _hw.GpuAdapterLuid.ToString("X16");
+
             if (!string.IsNullOrEmpty(_gameDirPath))
                 env["VICTORY_GAME_DIR"] = _gameDirPath;
 
@@ -1014,8 +1075,8 @@ namespace NeptuneVI
             int effectiveRam = cmbRamProfile.SelectedIndex;
             if (effectiveRam == 0 && _hw != null)
             {
-                double totalGb = _hw.TotalRamBytes / (1024.0 * 1024.0 * 1024.0);
-                effectiveRam = totalGb < 24 ? 1 : totalGb < 48 ? 2 : 3;
+                effectiveRam = HardwareCompatibility.SelectMemoryProfile(
+                    _hw.TotalRamBytes, _hw.AvailableRamBytes);
             }
 
             switch (effectiveRam)
@@ -1074,7 +1135,9 @@ namespace NeptuneVI
             else
             {
                 btnLaunch.Content = "▶  Launch Game";
-                UpdateStatusPill(_isGameValid ? "Ready" : "Setup Required", _isGameValid ? "SuccessBrush" : "WarningBrush");
+                bool failed = statusText.StartsWith("Failed", StringComparison.OrdinalIgnoreCase);
+                UpdateStatusPill(failed ? "Failed" : (_isGameValid ? "Ready" : "Setup Required"),
+                    failed ? "ErrorBrush" : (_isGameValid ? "SuccessBrush" : "WarningBrush"));
             }
             RefreshActionButtons();
         }
@@ -1091,6 +1154,36 @@ namespace NeptuneVI
         private void DismissError() => errorBanner.Visibility = Visibility.Collapsed;
 
         private void BtnDismissError_Click(object sender, RoutedEventArgs e) => DismissError();
+
+        private void BtnOpenRepository_Click(object sender, RoutedEventArgs e) => OpenProjectUrl("https://github.com/haxtation/Jupiter-VI");
+
+        private void BtnOpenIssues_Click(object sender, RoutedEventArgs e) => OpenProjectUrl("https://github.com/haxtation/Jupiter-VI/issues");
+
+        private void BtnOpenReleases_Click(object sender, RoutedEventArgs e) => OpenProjectUrl("https://github.com/haxtation/Jupiter-VI/releases/latest");
+
+        private void OpenProjectUrl(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception ex) { ShowError("Could Not Open Link", ex.Message); }
+        }
+
+        private void BtnOpenReadme_Click(object sender, RoutedEventArgs e)
+        {
+            string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            string? readme = new[]
+            {
+                Path.Combine(baseDirectory, "README.md"),
+                Path.GetFullPath(Path.Combine(baseDirectory, "..", "README.md")),
+                Path.GetFullPath(Path.Combine(baseDirectory, "..", "..", "..", "..", "README.md"))
+            }.FirstOrDefault(File.Exists);
+            if (readme is null)
+            {
+                ShowError("README Not Found", "README.md is not beside the portable launcher or in the source repository root.");
+                return;
+            }
+            try { Process.Start(new ProcessStartInfo(readme) { UseShellExecute = true }); }
+            catch (Exception ex) { ShowError("Could Not Open README", ex.Message); }
+        }
 
         private void BtnSyncToml_Click(object sender, RoutedEventArgs e) => WriteVictoryToml(silent: false);
 
@@ -1348,11 +1441,24 @@ namespace NeptuneVI
             summary.AppendLine($"Victory version: {_victoryVersion ?? "unknown"}");
             summary.AppendLine($"Operating system: {_hw?.OsDisplay ?? Environment.OSVersion.ToString()}");
             summary.AppendLine($"CPU: {_hw?.CpuName ?? "unknown"} ({_hw?.LogicalCores ?? Environment.ProcessorCount} logical processors)");
+            summary.AppendLine($"CPU vendor: {_hw?.CpuVendor ?? "unknown"}");
+            summary.AppendLine($"CPU architecture: {_hw?.CpuArchitecture ?? "unknown"}");
             summary.AppendLine($"GPU: {_hw?.GpuName ?? "unknown"}");
+            summary.AppendLine($"GPU vendor ID: 0x{_hw?.GpuVendorId ?? 0:X4}");
+            summary.AppendLine($"Dedicated GPU confirmed by D3D12 architecture query: {_hw?.HasDedicatedGpu == true}");
+            summary.AppendLine($"Selected GPU adapter LUID: {(_hw?.HasDedicatedGpu == true ? _hw.GpuAdapterLuid.ToString("X16") : "unknown")}");
+            summary.AppendLine($"DXGI driver version: {(_hw?.DriverVersion > 0 ? _hw.DriverVersionDisplay : "unavailable")}");
             summary.AppendLine($"D3D12: {(_hw?.D3D12Available == true ? "available" : "unavailable/unknown")}");
             summary.AppendLine($"Shader model: {(_hw?.HighestShaderModel > 0 ? $"{_hw.HighestShaderModel >> 4}.{_hw.HighestShaderModel & 0xF}" : "unknown")}");
             summary.AppendLine($"Wave lanes: {(_hw?.WaveLaneMin > 0 ? $"{_hw.WaveLaneMin}..{_hw.WaveLaneMax}" : "unknown")}");
             summary.AppendLine($"Mesh shader tier: {_hw?.MeshShaderTier ?? 0}");
+            if (_hw != null)
+            {
+                var report = HardwareCompatibility.Assess(_hw);
+                summary.AppendLine($"Host graphics assessment: {report.Status} — {report.Summary}");
+                foreach (var reason in report.Reasons)
+                    summary.AppendLine($"  - {reason}");
+            }
             summary.AppendLine($"Dedicated GPU memory (bytes): {_hw?.DedicatedVramBytes ?? 0}");
             summary.AppendLine($"Shared system memory (bytes): {_hw?.SharedSystemBytes ?? 0}");
             summary.AppendLine($"System RAM (bytes): {_hw?.TotalRamBytes ?? 0}");
@@ -1361,18 +1467,18 @@ namespace NeptuneVI
             summary.AppendLine($"Game folder selected: {!string.IsNullOrWhiteSpace(_gameDirPath)}");
             summary.AppendLine($"Folder structure checks: {(_isGameValid ? "passed; compatibility not verified" : "not passed or not run")}");
             summary.AppendLine($"Resolved executable name: {_resolvedGameExeName ?? "unknown"}");
-            bool seriesSSelected = rbSeriesS.IsChecked == true;
-            bool seriesSEffective = seriesSSelected && !string.IsNullOrEmpty(_fsrDllPath) && File.Exists(_fsrDllPath);
-            summary.AppendLine($"Selected console profile: {(seriesSSelected ? "Series S" : "Series X")}");
-            summary.AppendLine($"Effective console profile: {(seriesSEffective ? "Series S" : "Series X")}{(seriesSSelected && !seriesSEffective ? " (fallback: PC FidelityFX DLL unavailable)" : "")}");
-            summary.AppendLine($"FidelityFX DLL selected and available: {(!string.IsNullOrWhiteSpace(_fsrDllPath) && File.Exists(_fsrDllPath) ? "yes" : "no")}");
+            var profile = HardwareCompatibility.ResolveConsoleProfile(rbSeriesS.IsChecked == true, _fsrDllPath);
+            summary.AppendLine($"Selected console profile: {profile.Selected}");
+            summary.AppendLine($"Console profile passed to core: {profile.LaunchProfile}{(profile.UsesFallback ? " (fallback: PC FidelityFX DLL unavailable)" : "")}");
+            summary.AppendLine($"FidelityFX API runtime status: {_fsrRuntimeStatus}");
+            summary.AppendLine($"PC FidelityFX DLL path exists (API compatibility is checked by the core on first use): {(!string.IsNullOrWhiteSpace(_fsrDllPath) && File.Exists(_fsrDllPath) ? "yes" : "no")}");
             summary.AppendLine($"Warm shader cache: {IsChecked(chkWarm)}");
             summary.AppendLine($"Auto-tap A: {IsChecked(chkAutoA)}");
             summary.AppendLine($"Ambient light: {chkOcean.IsChecked == true}");
             summary.AppendLine($"Overlay: {IsChecked(chkOverlay)}");
             summary.AppendLine($"Safe copy: {IsChecked(chkSafeCopy)}");
             summary.AppendLine($"DRED: {IsChecked(chkDred)}");
-            summary.AppendLine($"Emulator process active: {_activeProcess is { HasExited: false }}");
+            summary.AppendLine($"Emulator process state: {(_activeProcess is { HasExited: false } ? $"active (PID {_activeProcess.Id}); title boot not confirmed" : "not active")}");
             summary.AppendLine();
             summary.AppendLine("Compatibility notice: this source revision has not been verified to launch or render GTA VI.");
             summary.AppendLine("Account and store entitlement operations fail closed when no authorized provider is available.");
