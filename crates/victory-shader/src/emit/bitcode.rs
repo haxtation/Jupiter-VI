@@ -5,7 +5,7 @@
 //! it is written: functions, then constants (all at module level), then the
 //! instructions of `main` in block order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub mod census;
 pub mod opt;
@@ -228,6 +228,8 @@ pub(crate) struct Module {
     named: Vec<(String, Vec<Md>)>,
     /// See [`Tag`]: by instruction.
     tags: HashMap<u32, Tag>,
+    /// Instructions whose floating-point results must not be refactored.
+    precise: HashSet<u32>,
 }
 
 impl Module {
@@ -332,7 +334,11 @@ impl Module {
     pub fn negation_of(&self, v: V) -> Option<V> {
         let V::Inst(i) = v else { return None };
         match self.insts[i as usize].op {
-            Op::Bin(Bin::Sub, a, x) if self.int_value(a) == Some(0) && !matches!(x, V::Const(_)) => Some(x),
+            Op::Bin(Bin::Sub, a, x)
+                if self.int_value(a) == Some(0) && !matches!(x, V::Const(_)) =>
+            {
+                Some(x)
+            }
             _ => None,
         }
     }
@@ -394,6 +400,14 @@ impl Module {
             && census::enabled()
         {
             self.tags.insert(i, tag);
+        }
+    }
+
+    /// Marks a floating-point instruction result as requiring IEEE-safe
+    /// optimizations in the consuming shader compiler.
+    pub fn precise(&mut self, v: V) {
+        if let V::Inst(i) = v {
+            self.precise.insert(i);
         }
     }
 
@@ -781,6 +795,7 @@ impl Module {
         };
 
         w.enter(METADATA_BLOCK, 3);
+        let precise_md = self.mds.len() as u64;
         for m in &self.mds {
             match m {
                 MdDef::Str(s) => w.record(1, &chars(s)),
@@ -793,6 +808,10 @@ impl Module {
                     w.record(3, &r);
                 }
             }
+        }
+        if !self.precise.is_empty() {
+            // `dx.precise` is an empty metadata tuple.
+            w.record(3, &[]);
         }
         for (name, nodes) in &self.named {
             w.record(4, &chars(name));
@@ -817,10 +836,14 @@ impl Module {
             "nonnull",
             "dereferenceable",
             "dereferenceable_or_null",
+            "dx.precise",
         ]
         .into_iter()
         .enumerate()
         {
+            if kind == "dx.precise" && self.precise.is_empty() {
+                continue;
+            }
             let mut r = vec![id as u64];
             r.extend(chars(kind));
             w.record(6, &r);
@@ -902,6 +925,20 @@ impl Module {
                 }
             }
         }
+        if !self.precise.is_empty() {
+            w.enter(METADATA_ATTACHMENT_BLOCK, 3);
+            for b in layout.iter().map(|&b| &self.blocks[b]) {
+                for &i in b.phis.iter().filter(|&&i| live[i as usize]).chain(&b.body) {
+                    if self.precise.contains(&i) {
+                        let id = ids[i as usize];
+                        assert_ne!(id, u32::MAX, "a precise instruction has no value id");
+                        // METADATA_ATTACHMENT: [value, [kind, metadata node]].
+                        w.record(11, &[u64::from(id), 14, precise_md]);
+                    }
+                }
+            }
+            w.exit();
+        }
         w.exit();
         w.exit();
         w.finish()
@@ -915,6 +952,7 @@ const CONSTANTS_BLOCK: u64 = 11;
 const FUNCTION_BLOCK: u64 = 12;
 const VALUE_SYMTAB_BLOCK: u64 = 14;
 const METADATA_BLOCK: u64 = 15;
+const METADATA_ATTACHMENT_BLOCK: u64 = 16;
 const TYPE_BLOCK: u64 = 17;
 
 /// Calls `f` with every value `op` reads, in operand order.
