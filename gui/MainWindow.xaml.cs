@@ -28,12 +28,17 @@ namespace JupiterVI
         private string? _gameDirPath;
         private string? _resolvedGameExeName;
         private string? _fsrDllPath;
+        private string _dataDirectory = GetDefaultDataDirectory();
         private bool _isGameValid;
         private bool _isBusy;
         private bool _isLoaded;
         private bool _configReadOnly;
         private Process? _activeProcess;
         private HardwareInfo? _hw;
+        private IReadOnlyList<GpuAdapterInfo> _gpuAdapters = Array.Empty<GpuAdapterInfo>();
+        private ulong? _selectedGpuLuid;
+        private bool _updatingGpuPicker;
+        private bool _setupWizardActive;
         private string _fsrRuntimeStatus = "Not attempted";
 
         // Core title archives expected by the GTA VI Xbox Series dump;
@@ -66,9 +71,10 @@ namespace JupiterVI
             bool migrateLegacyConfig = !hasCurrentConfig && File.Exists(GetLegacyConfigPath());
             bool firstRun = !hasCurrentConfig && !migrateLegacyConfig;
             Log("Jupiter-VI launcher starting...");
+            LoadConfig();
             LoadSystemInfo();
             await FindVictoryExeAsync();
-            LoadConfig();
+            UpdateStorageInfo();
             UpdateSetupInfo();
             await RefreshCacheSizeAsync();
             _isLoaded = true;
@@ -84,42 +90,130 @@ namespace JupiterVI
 
         private void BtnSetupWizard_Click(object sender, RoutedEventArgs e) => RunSetupWizard(isFirstRun: false);
 
+        private void BtnSelectDataDirectory_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFolderDialog { Title = "Choose the folder for Jupiter-VI data, logs, and caches", Multiselect = false };
+            if (Directory.Exists(_dataDirectory)) dialog.InitialDirectory = _dataDirectory;
+            if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FolderName)) return;
+            try
+            {
+                string selected = Path.GetFullPath(dialog.FolderName);
+                Directory.CreateDirectory(selected);
+                _dataDirectory = selected;
+                SaveConfig();
+                WriteVictoryToml(silent: true);
+                UpdateStorageInfo();
+                UpdateSetupInfo();
+                _ = RefreshCacheSizeAsync();
+                Log($"Data, log, and cache location changed to {selected}. Existing data was not moved.");
+            }
+            catch (Exception ex)
+            {
+                ShowError("Storage location could not be changed", ex.Message);
+            }
+        }
+
+        private void UpdateStorageInfo()
+        {
+            if (txtStorageRoot == null) return;
+            txtStorageRoot.Text = _dataDirectory;
+            try
+            {
+                string root = Path.GetPathRoot(_dataDirectory) ?? _dataDirectory;
+                var drive = new DriveInfo(root);
+                txtStorageFree.Text = drive.IsReady ? $"{drive.AvailableFreeSpace / (1024d * 1024 * 1024):F1} GB free on {drive.Name}" : "Drive unavailable";
+            }
+            catch (Exception ex) { txtStorageFree.Text = $"Free space unavailable ({ex.Message})"; }
+        }
+
         private void RunSetupWizard(bool isFirstRun)
         {
             string? previousFolder = _gameDirPath;
+            ulong? previousGpu = _selectedGpuLuid;
+            bool previousSeriesS = rbSeriesS.IsChecked == true;
+            bool previousWarm = chkWarm.IsChecked == true;
+            _setupWizardActive = true;
             var wizard = new SetupWizardWindow(
                 _hw ?? HardwareProbe.Collect(),
                 () => _gameDirPath,
                 SetGameDirectory,
                 () => _isGameValid,
-                () => txtValidationStatus.Text)
+                () => validationPanel.Visibility == Visibility.Visible ? txtValidationStatus.Text : "No directory is selected.",
+                _gpuAdapters,
+                _selectedGpuLuid,
+                SelectGpuFromWizard,
+                previousSeriesS,
+                SelectProfileFromWizard,
+                previousWarm,
+                SelectWarmCacheFromWizard)
             {
                 Owner = this
             };
 
             if (wizard.ShowDialog() == true)
             {
+                _setupWizardActive = false;
                 SaveConfig();
                 Log("Setup wizard completed. Folder validation is not a compatibility result.");
                 return;
             }
 
+            _setupWizardActive = false;
             if (!isFirstRun)
                 SetGameDirectory(previousFolder ?? string.Empty);
+            if (previousGpu.HasValue)
+            {
+                _selectedGpuLuid = previousGpu;
+                LoadSystemInfo();
+            }
+            rbSeriesX.IsChecked = !previousSeriesS;
+            rbSeriesS.IsChecked = previousSeriesS;
+            chkWarm.IsChecked = previousWarm;
         }
+
+        private void SelectGpuFromWizard(ulong luid)
+        {
+            _selectedGpuLuid = luid;
+            LoadSystemInfo();
+            RefreshActionButtons();
+        }
+
+        private void SelectProfileFromWizard(bool seriesS)
+        {
+            rbSeriesX.IsChecked = !seriesS;
+            rbSeriesS.IsChecked = seriesS;
+        }
+
+        private void SelectWarmCacheFromWizard(bool enabled) => chkWarm.IsChecked = enabled;
 
         // ── System Information ──────────────────────────────────────────
 
         private void LoadSystemInfo()
         {
-            _hw = HardwareProbe.Collect();
+            _updatingGpuPicker = true;
+            _gpuAdapters = HardwareProbe.EnumerateAdapters();
+            if (!_selectedGpuLuid.HasValue)
+            {
+                GpuAdapterInfo? recommended = _gpuAdapters.FirstOrDefault(gpu => gpu.IsDedicated && !gpu.IsSoftware)
+                    ?? _gpuAdapters.FirstOrDefault(gpu => !gpu.IsSoftware);
+                if (recommended != null) _selectedGpuLuid = recommended.Luid;
+            }
+            if (cmbGpu != null)
+            {
+                cmbGpu.ItemsSource = _gpuAdapters;
+                cmbGpu.DisplayMemberPath = nameof(GpuAdapterInfo.DisplayName);
+                cmbGpu.SelectedValuePath = nameof(GpuAdapterInfo.Luid);
+                cmbGpu.SelectedValue = _selectedGpuLuid;
+            }
+            _hw = HardwareProbe.Collect(_selectedGpuLuid);
+            _updatingGpuPicker = false;
 
             double vramMb = _hw.DedicatedVramBytes / (1024.0 * 1024.0);
             double sharedGb = _hw.SharedSystemBytes / (1024.0 * 1024.0 * 1024.0);
             string driver = _hw.DriverVersion == 0
                 ? "driver version unavailable"
                 : $"driver {_hw.DriverVersionDisplay}";
-            txtCPU.Text = $"{_hw.CpuName} ({_hw.CpuArchitecture}, {_hw.LogicalCores} logical processors)";
+            txtCPU.Text = $"{_hw.CpuName} · {_hw.CpuVendor} ({_hw.CpuArchitecture}, {_hw.LogicalCores} logical processors)";
             txtGPU.Text = $"{_hw.GpuName} · vendor 0x{_hw.GpuVendorId:X4} · {driver} · {vramMb:F0} MB dedicated / {sharedGb:F1} GB shared · {(_hw.HasDedicatedGpu ? "non-UMA" : "not confirmed dedicated")}";
             txtGPU.ToolTip = _hw.HasDedicatedGpu
                 ? $"The launcher selected this non-UMA adapter (LUID {_hw.GpuAdapterLuid:X16}) using D3D12_FEATURE_ARCHITECTURE1. The core receives the same adapter LUID and verifies it before creating the emulator device."
@@ -173,16 +267,62 @@ namespace JupiterVI
             Log($"System: {_hw.CpuName} ({_hw.CpuArchitecture}, {_hw.LogicalCores} logical processors) | {_hw.GpuName} | {txtD3D12Caps.Text} | {availGb:F1}/{totalGb:F1} GB RAM");
             foreach (var n in notes)
                 Log($"Note: {n}");
+            UpdateHomeSummary();
+            UpdateDiagnosticsSummary();
+        }
+
+        private void UpdateDiagnosticsSummary()
+        {
+            if (txtDiagnosticsSummary == null) return;
+            var profile = HardwareCompatibility.ResolveConsoleProfile(rbSeriesS.IsChecked == true, _fsrDllPath);
+            string graphics = _hw == null ? "Not available" :
+                $"{txtD3D12Caps.Text}; dedicated GPU={_hw.HasDedicatedGpu}; LUID={_selectedGpuLuid?.ToString("X16") ?? "not selected"}";
+            string directory = string.IsNullOrWhiteSpace(_gameDirPath)
+                ? "No folder selected"
+                : $"{( _isGameValid ? "Expected files validated" : txtValidationStatus.Text)} · {_gameDirPath}";
+            string process = _activeProcess is { HasExited: false }
+                ? $"Active (PID {_activeProcess.Id}); title boot not confirmed"
+                : "Not active";
+            txtDiagnosticsSummary.Text =
+                $"CPU: {_hw?.CpuName ?? "Unknown"} · {_hw?.CpuVendor ?? "Unknown"}\n" +
+                $"GPU: {_hw?.GpuName ?? "Unknown"} · {graphics}\n" +
+                $"Core: {txtEngineStatus.Text} · {txtEnginePath.Text}\n" +
+                $"Game directory: {directory}\n" +
+                $"Console profile: {profile.Selected} (effective: {profile.LaunchProfile}) · FidelityFX: {_fsrRuntimeStatus}\n" +
+                $"Emulator process: {process}\n" +
+                $"Last launch result: {txtLastLaunchResult.Text}";
+        }
+
+        private void UpdateHomeSummary()
+        {
+            if (txtHomeProfile == null) return;
+            var profile = HardwareCompatibility.ResolveConsoleProfile(rbSeriesS.IsChecked == true, _fsrDllPath);
+            txtHomeProfile.Text = $"Effective profile: {profile.LaunchProfile} · GPU: {_hw?.GpuName ?? "not detected"}";
+        }
+
+        private void GpuSelection_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingGpuPicker || cmbGpu.SelectedValue is not ulong luid) return;
+            _selectedGpuLuid = luid;
+            LoadSystemInfo();
+            SaveConfig();
+            RefreshActionButtons();
+            UpdateSetupInfo();
+            Log($"Selected GPU LUID {luid:X16}: {_hw?.GpuName}; dedicated={_hw?.HasDedicatedGpu}, D3D12={_hw?.D3D12Available}.");
         }
 
         // ── Victory Engine Discovery ────────────────────────────────────
 
         private async Task FindVictoryExeAsync()
         {
-            string guiDir = AppDomain.CurrentDomain.BaseDirectory;
+            string? processPath = Environment.ProcessPath;
+            string guiDir = Path.GetDirectoryName(processPath ?? string.Empty) ?? AppContext.BaseDirectory;
+            string assemblyDir = Path.GetDirectoryName(typeof(MainWindow).Assembly.Location) ?? AppContext.BaseDirectory;
             string[] searchPaths = new[]
             {
                 Path.Combine(guiDir, "victory.exe"),
+                Path.Combine(AppContext.BaseDirectory, "victory.exe"),
+                Path.Combine(assemblyDir, "victory.exe"),
                 Path.Combine(guiDir, "..", "target", "release", "victory.exe"),
                 Path.Combine(guiDir, "..", "victory.exe"),
                 Path.Combine(guiDir, "..", "..", "target", "release", "victory.exe"),
@@ -193,6 +333,7 @@ namespace JupiterVI
             foreach (string candidate in searchPaths)
             {
                 string fullPath = Path.GetFullPath(candidate);
+                Log($"Core search: {fullPath} — {(File.Exists(fullPath) ? "found" : "missing")}");
                 if (File.Exists(fullPath))
                 {
                     _victoryExePath = fullPath;
@@ -217,6 +358,8 @@ namespace JupiterVI
                     string cacheDir = GetVictoryCacheDir();
                     txtCacheDir.Text = Directory.Exists(cacheDir) ? cacheDir : $"{cacheDir} (new)";
                     Log($"Victory core found: {fullPath} ({fi.Length / 1024.0 / 1024.0:F1} MB)");
+                    UpdateDiagnosticsSummary();
+                    RefreshActionButtons();
                     return;
                 }
             }
@@ -228,7 +371,9 @@ namespace JupiterVI
             txtRuntime.Text = "Unavailable";
             ShowError("Emulator Core Not Found",
                 $"Could not locate victory.exe next to {guiDir} or in target\\release\\. Build the core with 'cargo build --release -p victory'.");
-            Log("⚠ victory.exe not found.");
+            Log($"⚠ victory.exe not found. Process={processPath ?? "unknown"}; base={AppContext.BaseDirectory}; assembly={assemblyDir}.");
+            UpdateDiagnosticsSummary();
+            RefreshActionButtons();
         }
 
         private static async Task<string?> QueryVictoryVersionAsync(string exePath)
@@ -257,30 +402,46 @@ namespace JupiterVI
             }
         }
 
-        private static string GetVictoryCacheDir() => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "victory", "cache");
-
-        private static string GetVictoryDataDir() => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "victory", "data");
-
-        private static string GetAppDataDir()
+        private static string GetDefaultDataDirectory()
         {
-            string dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "JupiterVI");
+            string? configured = Environment.GetEnvironmentVariable("JUPITERVI_DATA_DIR");
+            if (!string.IsNullOrWhiteSpace(configured)) return Path.GetFullPath(configured);
+            string portable = Path.Combine(AppContext.BaseDirectory, "user-data");
+            try
+            {
+                Directory.CreateDirectory(portable);
+                string probe = Path.Combine(portable, $".{Guid.NewGuid():N}.tmp");
+                using (File.Create(probe)) { }
+                File.Delete(probe);
+                return portable;
+            }
+            catch
+            {
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JupiterVI", "data");
+            }
+        }
+
+        private string GetVictoryCacheDir() => Path.Combine(_dataDirectory, "cache");
+
+        private string GetVictoryDataDir() => Path.Combine(_dataDirectory, "data");
+
+        private string GetAppDataDir()
+        {
+            string? configured = Environment.GetEnvironmentVariable("JUPITERVI_CONFIG_DIR");
+            string dir = string.IsNullOrWhiteSpace(configured)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JupiterVI")
+                : Path.GetFullPath(configured);
             Directory.CreateDirectory(dir);
             return dir;
         }
 
-        private static string GetConfigPath() => Path.Combine(GetAppDataDir(), ConfigFileName);
+        private string GetConfigPath() => Path.Combine(GetAppDataDir(), ConfigFileName);
 
         private static string GetLegacyConfigPath() => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "NeptuneVI", "neptune_gui_config.json");
 
-        private static string GetVictoryTomlPath() => Path.Combine(GetAppDataDir(), "victory.toml");
+        private string GetVictoryTomlPath() => Path.Combine(GetAppDataDir(), "victory.toml");
 
         // ── Configuration Persistence ───────────────────────────────────
 
@@ -294,6 +455,8 @@ namespace JupiterVI
                 {
                     ["schema_version"] = CurrentConfigVersion.ToString(),
                     ["game_dir"] = _gameDirPath,
+                    ["data_dir"] = _dataDirectory,
+                    ["gpu_luid"] = _selectedGpuLuid?.ToString("X16"),
                     ["fsr_dll"] = _fsrDllPath,
                     ["console_mode"] = rbSeriesX.IsChecked == true ? "series_x" : "series_s",
                     ["warm_cache"] = chkWarm.IsChecked == true ? "true" : "false",
@@ -419,6 +582,15 @@ namespace JupiterVI
                     rbSeriesS.IsChecked = consoleMode == "series_s";
                 }
 
+                if (config.TryGetValue("data_dir", out string? dataDir) && !string.IsNullOrWhiteSpace(dataDir))
+                {
+                    _dataDirectory = Path.GetFullPath(dataDir);
+                    Directory.CreateDirectory(_dataDirectory);
+                }
+                if (config.TryGetValue("gpu_luid", out string? gpuLuidText) &&
+                    ulong.TryParse(gpuLuidText, System.Globalization.NumberStyles.HexNumber, null, out ulong gpuLuid))
+                    _selectedGpuLuid = gpuLuid;
+
                 if (config.TryGetValue("fsr_dll", out string? fsrDll) && !string.IsNullOrEmpty(fsrDll))
                 {
                     _fsrDllPath = fsrDll;
@@ -461,7 +633,7 @@ namespace JupiterVI
             if (ReferenceEquals(sender, rbSeriesX) || ReferenceEquals(sender, rbSeriesS))
                 _fsrRuntimeStatus = "Not attempted for current selection";
             UpdateFsrUi();
-            if (_isLoaded)
+            if (_isLoaded && !_setupWizardActive)
                 SaveConfig();
         }
 
@@ -487,6 +659,8 @@ namespace JupiterVI
                 txtFsrPath.Text = "Not selected — Series S selection will use the Series X fallback";
                 txtFsrPath.Foreground = (SolidColorBrush)FindResource("WarningBrush");
             }
+            UpdateHomeSummary();
+            UpdateDiagnosticsSummary();
         }
 
         private void UpdateSetupInfo()
@@ -705,6 +879,7 @@ namespace JupiterVI
 
             txtValidationStatus.Text = status;
             txtValidationDetails.Text = details;
+            UpdateDiagnosticsSummary();
             RefreshActionButtons();
         }
 
@@ -860,7 +1035,9 @@ namespace JupiterVI
                 }
                 else
                 {
-                    finalStatus = $"Failed — emulator process exited with code {exitCode}";
+                    finalStatus = IsCrashExitCode(exitCode)
+                        ? $"Crashed — emulator process exited with code {exitCode}"
+                        : $"Failed — emulator process exited with code {exitCode}";
                     string hint = CheckForCrashLogHint();
                     string errText = $"victory.exe exited with code {exitCode}.{hint}";
                     Log($"❌ {errText}");
@@ -934,8 +1111,10 @@ namespace JupiterVI
             _activeProcess = proc;
             Dispatcher.Invoke(() =>
             {
-                txtStatusBar.Text = $"Emulator process active (PID {proc.Id}); title boot is not confirmed.";
+                txtStatusBar.Text = $"Emulator process active (PID {proc.Id}); game boot is not confirmed.";
+                txtLastLaunchResult.Text = $"Emulator process active (PID {proc.Id}); game boot is not confirmed.";
                 UpdateStatusPill("Process Active", "AccentBrush");
+                UpdateDiagnosticsSummary();
                 RefreshActionButtons();
             });
             Log($"Started PID {proc.Id} [{tag}]");
@@ -968,6 +1147,7 @@ namespace JupiterVI
             await proc.WaitForExitAsync();
             int code = proc.ExitCode;
             _activeProcess = null;
+            Dispatcher.Invoke(UpdateDiagnosticsSummary);
             return code;
         }
 
@@ -1044,8 +1224,8 @@ namespace JupiterVI
                 ["VICTORY_DATA_DIR"] = GetVictoryDataDir(),
             };
 
-            if (_hw?.HasDedicatedGpu == true)
-                env["VICTORY_GPU_LUID"] = _hw.GpuAdapterLuid.ToString("X16");
+            if (_selectedGpuLuid.HasValue)
+                env["VICTORY_GPU_LUID"] = _selectedGpuLuid.Value.ToString("X16");
 
             if (!string.IsNullOrEmpty(_gameDirPath))
                 env["VICTORY_GAME_DIR"] = _gameDirPath;
@@ -1127,19 +1307,32 @@ namespace JupiterVI
         {
             _isBusy = busy;
             txtStatusBar.Text = statusText;
+            if (txtLastLaunchResult != null && (!busy || statusText.Contains("Starting", StringComparison.OrdinalIgnoreCase)))
+                txtLastLaunchResult.Text = statusText;
+            UpdateDiagnosticsSummary();
             if (busy)
             {
                 btnLaunch.Content = "⏹  Stop Emulator Process";
-                UpdateStatusPill("Running", "AccentBrush");
+                string state = statusText.Contains("warm", StringComparison.OrdinalIgnoreCase) ||
+                    statusText.Contains("verif", StringComparison.OrdinalIgnoreCase) ? "Preparing" : "Starting";
+                UpdateStatusPill(state, state == "Preparing" ? "WarningBrush" : "AccentBrush");
             }
             else
             {
                 btnLaunch.Content = "▶  Launch Game";
                 bool failed = statusText.StartsWith("Failed", StringComparison.OrdinalIgnoreCase);
-                UpdateStatusPill(failed ? "Failed" : (_isGameValid ? "Ready" : "Setup Required"),
-                    failed ? "ErrorBrush" : (_isGameValid ? "SuccessBrush" : "WarningBrush"));
+                bool crashed = statusText.StartsWith("Crashed", StringComparison.OrdinalIgnoreCase);
+                string label = crashed ? "Crashed" : failed ? "Failed" :
+                    statusText.StartsWith("Stopped", StringComparison.OrdinalIgnoreCase) ? "Stopped" : (_isGameValid ? "Ready" : "Setup Required");
+                UpdateStatusPill(label, crashed || failed ? "ErrorBrush" : (_isGameValid ? "SuccessBrush" : "WarningBrush"));
             }
             RefreshActionButtons();
+        }
+
+        private static bool IsCrashExitCode(int exitCode)
+        {
+            uint code = unchecked((uint)exitCode);
+            return code is 0x80000003 or 0xC0000005 or 0xC000001D or 0xC0000094 or 0xC00000FD;
         }
 
         // ── Helpers & Button Handlers ───────────────────────────────────
@@ -1361,6 +1554,8 @@ namespace JupiterVI
         private void Log(string message)
         {
             string line = $"[{DateTime.Now:HH:mm:ss}] {message}\n";
+            if (txtRecentActivity != null)
+                txtRecentActivity.Text = message.Length > 220 ? message[..217] + "…" : message;
             txtLog.AppendText(line);
             if (txtLog.Text.Length > 80000)
                 txtLog.Text = txtLog.Text[^50000..];
@@ -1395,11 +1590,14 @@ namespace JupiterVI
                 if (!ReviewDiagnosticFiles(files))
                     return;
 
+                string logsDirectory = Path.Combine(_dataDirectory, "logs");
+                Directory.CreateDirectory(logsDirectory);
                 var dialog = new SaveFileDialog
                 {
                     Title = "Save sanitized diagnostics",
                     Filter = "ZIP archive (*.zip)|*.zip",
                     FileName = $"jupiter-vi-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
+                    InitialDirectory = logsDirectory,
                     DefaultExt = ".zip",
                     AddExtension = true,
                     OverwritePrompt = true
@@ -1506,7 +1704,7 @@ namespace JupiterVI
         private static string IsChecked(System.Windows.Controls.Primitives.ToggleButton? control) =>
             control?.IsChecked == true ? "enabled" : "disabled";
 
-        private static string? FindLatestCrashLog()
+        private string? FindLatestCrashLog()
         {
             try
             {

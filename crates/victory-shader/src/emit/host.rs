@@ -120,6 +120,22 @@ impl Host {
                     sm.HighestShaderModel.0
                 ));
             }
+            if !warp {
+                let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+                device
+                    .CheckFeatureSupport(
+                        D3D12_FEATURE_D3D12_OPTIONS1,
+                        (&raw mut options).cast(),
+                        size_of_val(&options) as u32,
+                    )
+                    .map_err(err)?;
+                if options.WaveLaneCountMax < 32 {
+                    return Err(format!(
+                        "the hardware adapter reports a maximum wave width of {}; these shader execution tests require Wave32 or wider",
+                        options.WaveLaneCountMax
+                    ));
+                }
+            }
             Ok(Host { device })
         }
     }

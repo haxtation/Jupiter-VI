@@ -32,13 +32,22 @@ affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
 
 - Windows WPF frontend and the Rust Victory-derived emulator core build from
   this repository.
+- The frontend has dedicated Home, Game Setup, Hardware, Diagnostics,
+  Tutorial, Settings, and About pages. Its DXGI GPU picker remembers the
+  selected adapter LUID and passes that same adapter to the core; a stale
+  selection is not silently replaced.
+- Emulator data and caches default to a writable portable folder beside the
+  launcher. Settings lets users choose another drive, while the small app
+  configuration remains in the user's Windows profile. The development helper
+  redirects build caches and temporary files to E: on this checkout.
 - The current graphics backend uses Direct3D 12. D3D12 availability alone
   does not mean a host supports the shader operations or pipelines a title
   needs.
-- The previously inspected Intel UHD shader-suite run completed 237 tests,
-  with 5 hardware-backed failures and 2 ignored tests. It is not a successful
-  game launch. See [compatibility](docs/COMPATIBILITY.md) for the source-backed
-  capability requirements and limits.
+- The current Intel UHD adapter reports Wave16 and no mesh shaders. Shader
+  execution checks that require Wave32 are skipped with an explicit hardware
+  limitation; the passing workspace tests do not verify GTA VI launch. See
+  [compatibility](docs/COMPATIBILITY.md) for the source-backed capability
+  requirements and limits.
 - The interface does not currently provide a real host FPS limiter, general
   resolution scaling, user profiles, or a verified installer.
 - The launcher can export a locally saved diagnostics ZIP after showing a
@@ -85,16 +94,15 @@ SDK, Rust 1.98.1 (pinned in `rust-toolchain.toml`), and the .NET 8 SDK with
 Windows Desktop support.
 
 ```powershell
+. .\scripts\dev-env.ps1
 cargo build --release -p victory
 dotnet build .\gui\JupiterVI.csproj -c Release
 ```
 
-The basic Rust build writes `target\release\victory.exe`; the WPF frontend
-output is under `gui\bin\Release\net8.0-windows\`. The packaging script uses
-an explicit x64 target and writes its core under
-`target\x86_64-pc-windows-msvc\release\victory.exe`. To create the portable
-ZIP, run the exact command in [Build instructions](docs/BUILDING.md). Builds
-and packaging do not verify title launch behavior.
+The helper puts Cargo output in `E:\JupiterVIData\cargo-target`; WPF output
+and intermediates stay in this E: checkout. To create the portable ZIP, run
+the exact command in [Build instructions](docs/BUILDING.md). Builds and
+packaging do not verify title launch behavior.
 
 ## Documentation
 
