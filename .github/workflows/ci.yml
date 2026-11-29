@@ -34,10 +34,10 @@ jobs:
         run: .\scripts\package-windows.ps1 -OutputRoot .\artifacts
       - uses: actions/upload-artifact@v4
         with:
-          name: jupiter-vi-windows-x64
+          name: Jupiter-VI-Windows-x64
           path: |
-            artifacts/jupiter-vi-win-x64.zip
-            artifacts/jupiter-vi-win-x64.zip.sha256
+            artifacts/Jupiter-VI-Windows-x64.zip
+            artifacts/Jupiter-VI-Windows-x64.zip.sha256
           if-no-files-found: error
       # Includes xtask's repository_passes_policy, the asset-policy check.
       - name: Tests

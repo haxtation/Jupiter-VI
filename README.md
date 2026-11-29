@@ -2,10 +2,14 @@
 
 Jupiter-VI is an open-source experimental Xbox emulator project exploring
 GTA VI compatibility, hardware-aware configuration, and a Windows frontend.
-It is based on Neptune and VIctory. **This source revision has not been
-verified to launch or render GTA VI.** The frontend can validate some files
-and start the emulator process, but neither action proves that the title is
-compatible.
+It is based on Neptune and VIctory.
+
+[**⬇ Download for Windows**](https://github.com/haxtation/Jupiter-VI/releases/latest) ·
+[Build from source](docs/BUILDING.md)
+
+> **Experimental compatibility:** GTA VI compatibility has not been verified
+> to launch successfully. A build, folder check, or emulator process start is
+> not evidence of a successful game launch.
 
 The current HLE does not provide an authorized Xbox account or store service.
 Account-dependent operations and game/add-on license queries fail closed.
@@ -39,6 +43,31 @@ affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
   context in [docs/NEPTUNE-README.txt](docs/NEPTUNE-README.txt); those reports
   are not verification of this source revision.
 
+## Download and run on Windows
+
+Download the `Jupiter-VI-Windows-x64.zip` portable package from
+[GitHub Releases](https://github.com/haxtation/Jupiter-VI/releases/latest).
+Extract the entire ZIP to a folder you can write to. The launcher is
+`NeptuneVI.exe` at the ZIP root; run it there and keep the adjacent
+`victory.exe` and runtime files in place. No separate .NET installation is
+required by this self-contained package. Windows provides the Direct3D 12
+system components.
+
+The executable is not code-signed. Windows SmartScreen may show a warning for
+an unsigned experimental application. Verify that the ZIP came from the
+Jupiter-VI GitHub Releases page before choosing to run it.
+
+On first use, choose the folder containing a game installation you are legally
+authorized to use. The launcher's folder checks only look for expected files;
+they do not verify ownership or game compatibility. This project does not
+provide a game, firmware, keys, account, or store service.
+
+To report a problem, use the repository's
+[GitHub Issues](https://github.com/haxtation/Jupiter-VI/issues) and include
+the relevant steps and error text. The launcher can export a diagnostics ZIP;
+review its sanitized preview for private information before attaching it. See
+[diagnostics instructions](docs/DIAGNOSTICS.md).
+
 ## Build on Windows
 
 Requirements: Windows x64, Visual Studio Build Tools with MSVC and the Windows
@@ -50,10 +79,12 @@ cargo build --release -p victory
 dotnet build .\gui\NeptuneVI.csproj -c Release
 ```
 
-The Rust executable is written to `target\release\victory.exe`. The WPF
-frontend output is under `gui\bin\Release\net8.0-windows\`. These builds do
-not verify title launch behavior. There is no verified standalone release
-package yet.
+The basic Rust build writes `target\release\victory.exe`; the WPF frontend
+output is under `gui\bin\Release\net8.0-windows\`. The packaging script uses
+an explicit x64 target and writes its core under
+`target\x86_64-pc-windows-msvc\release\victory.exe`. To create the portable
+ZIP, run the exact command in [Build instructions](docs/BUILDING.md). Builds
+and packaging do not verify title launch behavior.
 
 ## Documentation
 
