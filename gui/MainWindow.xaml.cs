@@ -598,6 +598,7 @@ namespace NeptuneVI
             sb.AppendLine($"✓ Core RPF Archives: {foundArchives.Count}/{CoreArchives.Length} present");
             if (hasPackDir) sb.AppendLine("✓ pack/ directory present");
             if (hasDataDir) sb.AppendLine("✓ data/ directory present");
+            sb.AppendLine("Folder structure checks inspect file presence only; game compatibility is unverified.");
 
             if (missingArchives.Count > 0)
             {
@@ -621,13 +622,13 @@ namespace NeptuneVI
 
             if (missingArchives.Count > 0 || !hasManifest || missingDlls.Count > 0)
             {
-                SetValidationResult(true, "Valid executable (with warnings)", sb.ToString().TrimEnd(), isWarning: true);
-                Log($"Validated folder with warnings: {_gameDirPath}");
+                SetValidationResult(true, "Executable found — folder checks incomplete; compatibility unverified", sb.ToString().TrimEnd(), isWarning: true);
+                Log($"Game executable found with incomplete folder checks: {_gameDirPath}");
                 return;
             }
 
-            SetValidationResult(true, "Valid GTA VI directory — all checks passed", sb.ToString().TrimEnd());
-            Log($"Validated GTA VI folder: {_gameDirPath} (exe={_resolvedGameExeName}, TitleID={titleId ?? "N/A"})");
+            SetValidationResult(true, "Folder structure checks passed — compatibility unverified", sb.ToString().TrimEnd());
+            Log($"Game-folder structure checks passed (exe={_resolvedGameExeName}, TitleID={titleId ?? "N/A"}); compatibility remains unverified.");
         }
 
         private void SetValidationResult(bool valid, string status, string details, bool isWarning = false)
