@@ -219,9 +219,12 @@ fn run_cases_on(
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut ran = 0;
     for &(label, warp) in devices {
-        let Ok(host) = Host::new(warp) else {
-            eprintln!("no SM 6.6 {label} device; skipped");
-            continue;
+        let host = match Host::new(warp) {
+            Ok(host) => host,
+            Err(error) => {
+                eprintln!("no suitable {label} device; skipped ({error})");
+                continue;
+            }
         };
         let (root, pso) = host
             .compute_pipeline(shader)
@@ -1314,7 +1317,7 @@ fn lds_subtractions_get_a_pipeline_and_stay_atomic() {
         let shader = build_cs(&body, 32, 512);
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(host) = Host::new(false) else {
-            eprintln!("no SM 6.6 hardware device; not run");
+            eprintln!("no suitable hardware device; not run");
             return;
         };
         // (the refusal this is about: a pipeline must be made)

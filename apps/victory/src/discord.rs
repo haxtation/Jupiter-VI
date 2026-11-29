@@ -41,7 +41,7 @@ fn connect(application: &str, started: u64) -> Option<std::fs::File> {
             continue;
         }
         let activity = format!(
-            r#"{{"cmd":"SET_ACTIVITY","args":{{"pid":{},"activity":{{"details":"Neptune (VIctory Edit.)","state":"In game","timestamps":{{"start":{started}}},"assets":{{"large_image":"logo","large_text":"Grand Theft Auto VI"}}}}}},"nonce":"neptune-{started}"}}"#,
+            r#"{{"cmd":"SET_ACTIVITY","args":{{"pid":{},"activity":{{"details":"Jupiter-VI","state":"Experimental emulator session; title boot unconfirmed","timestamps":{{"start":{started}}},"assets":{{"large_image":"logo","large_text":"GTA VI compatibility unverified"}}}}}},"nonce":"jupiter-{started}"}}"#,
             std::process::id()
         );
         if pipe.write_all(&frame(1, &activity)).is_ok() && answer(&mut pipe).is_ok() {
@@ -62,7 +62,7 @@ pub fn start() {
         loop {
             // Held while it answers; looked for again if Discord was closed or is started later.
             if let Some(mut pipe) = connect(&application, started) {
-                eprintln!("Neptune: Discord Rich Presence set");
+                eprintln!("Jupiter-VI: Discord Rich Presence set (title boot unconfirmed)");
                 let mut byte = [0u8; 1];
                 while pipe.read(&mut byte).is_ok_and(|n| n > 0) {}
             }

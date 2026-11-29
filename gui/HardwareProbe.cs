@@ -1,10 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 
 namespace JupiterVI
 {
+    public sealed record GpuAdapterInfo(string Name, uint VendorId, ulong Luid, bool IsDedicated, bool IsSoftware, ulong DedicatedVramBytes, ulong SharedSystemBytes)
+    {
+        public string DisplayName => $"{Name} · {(IsSoftware ? "Software" : IsDedicated ? "Dedicated" : "Integrated / shared")} · {DedicatedVramBytes / (1024d * 1024 * 1024):F1} GB VRAM · LUID {Luid:X16}";
+    }
+
     public sealed class HardwareInfo
     {
         public string CpuName { get; init; } = "Unknown CPU";
@@ -53,7 +59,37 @@ namespace JupiterVI
         private const uint D3D_SHADER_MODEL_6_6 = 0x66;
         private const uint DXGI_ADAPTER_FLAG_SOFTWARE = 2;
 
-        public static HardwareInfo Collect()
+        public static IReadOnlyList<GpuAdapterInfo> EnumerateAdapters()
+        {
+            var result = new System.Collections.Generic.List<GpuAdapterInfo>();
+            IntPtr factory = IntPtr.Zero;
+            try
+            {
+                Guid iid = IID_IDXGIFactory1;
+                if (CreateDXGIFactory1(ref iid, out factory) < 0 || factory == IntPtr.Zero) return result;
+                for (uint i = 0; ; i++)
+                {
+                    int hr = EnumHighPerformanceAdapter(factory, i, out IntPtr adapter);
+                    if (hr < 0 || adapter == IntPtr.Zero) break;
+                    try
+                    {
+                        var getDesc = GetVtblDelegate<GetDesc1Delegate>(adapter, 10);
+                        if (getDesc(adapter, out DXGI_ADAPTER_DESC1 desc) < 0) continue;
+                        bool software = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
+                        bool dedicated = !software && IsNonUmaAdapter(adapter);
+                        result.Add(new GpuAdapterInfo(
+                            ExtractFixedString(desc.Description), desc.VendorId, unchecked((ulong)desc.AdapterLuid), dedicated, software,
+                            desc.DedicatedVideoMemory.ToUInt64(), desc.SharedSystemMemory.ToUInt64()));
+                    }
+                    finally { ReleaseCom(adapter); }
+                }
+            }
+            catch { }
+            finally { if (factory != IntPtr.Zero) ReleaseCom(factory); }
+            return result;
+        }
+
+        public static HardwareInfo Collect(ulong? selectedAdapterLuid = null)
         {
             var (cpuName, cpuVendor) = ReadCpuFromRegistry();
             var (totalRam, availRam) = ReadMemoryStatus();
@@ -86,7 +122,8 @@ namespace JupiterVI
                 ref waveMin,
                 ref waveMax,
                 ref meshTier,
-                ref d3d12Err);
+                ref d3d12Err,
+                selectedAdapterLuid);
 
             bool isIntelCpu = cpuVendor.Contains("Intel", StringComparison.OrdinalIgnoreCase) ||
                               cpuName.Contains("Intel", StringComparison.OrdinalIgnoreCase);
@@ -178,7 +215,8 @@ namespace JupiterVI
             ref uint waveMin,
             ref uint waveMax,
             ref uint meshTier,
-            ref string d3d12Err)
+            ref string d3d12Err,
+            ulong? selectedAdapterLuid)
         {
             IntPtr factory = IntPtr.Zero;
             IntPtr chosenAdapter = IntPtr.Zero;
@@ -202,12 +240,17 @@ namespace JupiterVI
                             {
                                 bool isSoftware = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
                                                   (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
-                                if (!isSoftware && IsNonUmaAdapter(adapter))
+                                ulong candidateLuid = unchecked((ulong)desc.AdapterLuid);
+                                bool selected = selectedAdapterLuid.HasValue && selectedAdapterLuid.Value == candidateLuid;
+                                // Honor an explicit selection even when it is a software adapter. The UI
+                                // exposes those adapters for diagnosis, and the probe must report the
+                                // exact selected LUID; HardwareCompatibility still refuses to run on it.
+                                if (selected || (!isSoftware && !selectedAdapterLuid.HasValue && IsNonUmaAdapter(adapter)))
                                 {
                                     gpuName = ExtractFixedString(desc.Description);
                                     gpuVendorId = desc.VendorId;
                                     gpuAdapterLuid = unchecked((ulong)desc.AdapterLuid);
-                                    hasDedicatedGpu = true;
+                                    hasDedicatedGpu = IsNonUmaAdapter(adapter);
                                     try
                                     {
                                         var checkInterfaceSupport = GetVtblDelegate<CheckInterfaceSupportDelegate>(adapter, 9);
@@ -220,7 +263,7 @@ namespace JupiterVI
                                     sharedMem = desc.SharedSystemMemory.ToUInt64();
                                     chosenAdapter = adapter;
                                     adapter = IntPtr.Zero; // keep alive until D3D12 probe completes
-                                    break;
+                                    if (selected || !selectedAdapterLuid.HasValue) break;
                                 }
                             }
                         }
@@ -240,7 +283,12 @@ namespace JupiterVI
             // If DXGI exposed hardware but no non-UMA adapter passed the
             // architecture query, report a D3D12 device only for diagnostics.
             // The emulator core independently refuses UMA/unknown adapters.
-            if (chosenAdapter == IntPtr.Zero && factory != IntPtr.Zero)
+            if (chosenAdapter == IntPtr.Zero && selectedAdapterLuid.HasValue)
+            {
+                d3d12Err = $"Selected GPU LUID {selectedAdapterLuid.Value:X16} is unavailable; no other GPU was selected.";
+            }
+
+            if (chosenAdapter == IntPtr.Zero && !selectedAdapterLuid.HasValue && factory != IntPtr.Zero)
             {
                 try
                 {
@@ -271,6 +319,7 @@ namespace JupiterVI
 
             try
             {
+                if (chosenAdapter == IntPtr.Zero) return;
                 Guid devIid = IID_ID3D12Device;
                 int hr = D3D12CreateDevice(chosenAdapter, D3D_FEATURE_LEVEL_12_0, ref devIid, out IntPtr device);
                 if (hr >= 0 && device != IntPtr.Zero)

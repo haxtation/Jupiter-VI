@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -19,6 +20,13 @@ namespace JupiterVI
         private readonly Button _backButton;
         private readonly Button _nextButton;
         private readonly Button _selectFolderButton;
+        private readonly ComboBox _gpuPicker;
+        private readonly StackPanel _profilePicker;
+        private readonly RadioButton _seriesS;
+        private readonly CheckBox _warmCache;
+        private readonly Action<ulong> _setGpu;
+        private readonly Action<bool> _setSeriesS;
+        private readonly Action<bool> _setWarmCache;
         private int _step = 1;
 
         public SetupWizardWindow(
@@ -26,13 +34,23 @@ namespace JupiterVI
             Func<string?> currentFolder,
             Action<string> setGameFolder,
             Func<bool> folderChecksPassed,
-            Func<string> folderStatus)
+            Func<string> folderStatus,
+            IReadOnlyList<GpuAdapterInfo> adapters,
+            ulong? selectedGpuLuid,
+            Action<ulong> setGpu,
+            bool seriesS,
+            Action<bool> setSeriesS,
+            bool warmCache,
+            Action<bool> setWarmCache)
         {
             _hardware = hardware;
             _currentFolder = currentFolder;
             _setGameFolder = setGameFolder;
             _folderChecksPassed = folderChecksPassed;
             _folderStatus = folderStatus;
+            _setGpu = setGpu;
+            _setSeriesS = setSeriesS;
+            _setWarmCache = setWarmCache;
 
             Title = "Jupiter-VI setup wizard";
             Width = 720;
@@ -62,7 +80,7 @@ namespace JupiterVI
             _nextButton.IsDefault = true;
             _nextButton.Click += (_, _) =>
             {
-                if (_step < 4)
+                if (_step < 8)
                 {
                     _step++;
                     RenderStep();
@@ -95,6 +113,23 @@ namespace JupiterVI
                 Foreground = new SolidColorBrush(Color.FromRgb(190, 202, 218))
             };
             body.Children.Add(_stepBody);
+            _gpuPicker = new ComboBox { MinWidth = 360, Margin = new Thickness(0, 14, 0, 8), ItemsSource = adapters,
+                DisplayMemberPath = nameof(GpuAdapterInfo.DisplayName), SelectedValuePath = nameof(GpuAdapterInfo.Luid) };
+            _gpuPicker.SelectedValue = selectedGpuLuid;
+            _gpuPicker.SelectionChanged += (_, _) => { if (_gpuPicker.SelectedValue is ulong luid) _setGpu(luid); };
+            body.Children.Add(_gpuPicker);
+            _profilePicker = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 8) };
+            var seriesX = new RadioButton { Content = "Series X (4K)", Margin = new Thickness(0, 0, 18, 0), IsChecked = !seriesS };
+            _seriesS = new RadioButton { Content = "Series S (720p → 1080p)", IsChecked = seriesS };
+            seriesX.Checked += (_, _) => _setSeriesS(false);
+            _seriesS.Checked += (_, _) => _setSeriesS(true);
+            _profilePicker.Children.Add(seriesX);
+            _profilePicker.Children.Add(_seriesS);
+            body.Children.Add(_profilePicker);
+            _warmCache = new CheckBox { Content = "Warm shaders before launch (can take several minutes)", IsChecked = warmCache, Margin = new Thickness(0, 14, 0, 8) };
+            _warmCache.Checked += (_, _) => _setWarmCache(true);
+            _warmCache.Unchecked += (_, _) => _setWarmCache(false);
+            body.Children.Add(_warmCache);
             _selectFolderButton = MakeButton("Select game folder…");
             _selectFolderButton.HorizontalAlignment = HorizontalAlignment.Left;
             _selectFolderButton.Margin = new Thickness(0, 18, 0, 10);
@@ -117,25 +152,36 @@ namespace JupiterVI
             _stepHeading.Text = _step switch
             {
                 1 => "Welcome to Jupiter-VI",
-                2 => "Select your game installation",
-                3 => "Check your PC capabilities",
-                _ => "Review setup"
+                2 => "Check your PC capabilities",
+                3 => "Select a dedicated GPU",
+                4 => "Select your game installation",
+                5 => "Review folder validation",
+                6 => "Choose a console profile",
+                7 => "Optional dependencies",
+                _ => "Shader preparation and readiness"
             };
             _stepBody.Text = _step switch
             {
-                1 => "This emulator is experimental. GTA VI compatibility has not been verified for this source revision. A successful folder check or emulator process start does not mean the game runs. Use only game installations and development materials you are legally authorized to use.",
-                2 => "Choose a locally available game folder. Jupiter-VI checks for expected files and manifest fields only; it does not modify, download, authenticate, or establish ownership of the installation.",
-                3 => HardwareSummary(),
+                1 => "Jupiter-VI is an experimental Windows emulator frontend. GTA VI compatibility has not been verified to launch successfully. This guided setup configures local options; it cannot prove that a title will boot.",
+                2 => HardwareSummary(),
+                3 => "Choose the high-performance dedicated GPU the core should use. The exact DXGI adapter LUID is saved and passed to the core. Integrated and software adapters are visible for diagnosis but cannot run the emulator.",
+                4 => "Choose a locally available game folder you are legally authorized to use. Jupiter-VI checks expected files only; it does not modify, download, authenticate, or establish ownership of the installation.",
+                5 => _folderChecksPassed() ? $"Expected files were detected. This is not proof that the game runs.\n\n{_folderStatus()}" : $"No complete folder check has passed. This does not prevent finishing setup.\n\n{_folderStatus()}",
+                6 => "Console profile changes title-reported settings. Series S uses the selected profile only when a compatible external PC FidelityFX API DLL exists. A lower profile does not add missing GPU features.",
+                7 => "The FidelityFX DLL is optional and is not distributed with Jupiter-VI. Select only a DLL obtained from a trusted PC software source. You can skip this step; Series X fallback applies when the dependency is missing.",
                 _ => FinalSummary()
             };
-            _selectFolderButton.Visibility = _step == 2 ? Visibility.Visible : Visibility.Collapsed;
-            _folderSelection.Visibility = _step == 2 ? Visibility.Visible : Visibility.Collapsed;
+            _gpuPicker.Visibility = _step == 3 ? Visibility.Visible : Visibility.Collapsed;
+            _profilePicker.Visibility = _step == 6 ? Visibility.Visible : Visibility.Collapsed;
+            _warmCache.Visibility = _step == 8 ? Visibility.Visible : Visibility.Collapsed;
+            _selectFolderButton.Visibility = _step == 4 ? Visibility.Visible : Visibility.Collapsed;
+            _folderSelection.Visibility = _step == 4 ? Visibility.Visible : Visibility.Collapsed;
             _folderSelection.Text = string.IsNullOrWhiteSpace(_currentFolder())
                 ? "No folder selected."
                 : $"Selected folder: {_currentFolder()}";
             _backButton.Visibility = _step > 1 ? Visibility.Visible : Visibility.Collapsed;
             _backButton.IsEnabled = true;
-            _nextButton.Content = _step == 4 ? "Finish setup" : "Next";
+            _nextButton.Content = _step == 8 ? "Finish setup" : "Next";
         }
 
         private string HardwareSummary()
@@ -148,8 +194,9 @@ namespace JupiterVI
                 ? $"{_hardware.WaveLaneMin}..{_hardware.WaveLaneMax}"
                 : "unknown";
             string mesh = _hardware.MeshShaderTier > 0 ? "present" : "not detected";
-            var summary = $"CPU: {_hardware.CpuName} ({_hardware.LogicalCores} logical processors)\n" +
-                $"GPU: {_hardware.GpuName}\nD3D12: {d3d} · Shader Model: {shader} · Wave lanes: {wave} · Mesh shaders: {mesh}\n" +
+            var summary = $"CPU: {_hardware.CpuName} · {_hardware.CpuVendor} ({_hardware.LogicalCores} logical processors)\n" +
+                $"GPU: {_hardware.GpuName} · vendor 0x{_hardware.GpuVendorId:X4} · {(_hardware.HasDedicatedGpu ? "dedicated" : "integrated/shared or unconfirmed")} · {_hardware.DedicatedVramBytes / (1024.0 * 1024 * 1024):F1} GB dedicated VRAM\n" +
+                $"D3D12: {d3d} · Shader Model: {shader} · Wave lanes: {wave} · Mesh shaders: {mesh}\n" +
                 $"System RAM: {_hardware.TotalRamBytes / (1024.0 * 1024 * 1024):F1} GB\n\n";
 
             if (_hardware.WaveLaneMax > 0 && _hardware.WaveLaneMax < 32 || _hardware.MeshShaderTier == 0)
@@ -164,7 +211,7 @@ namespace JupiterVI
             string folder = _folderChecksPassed()
                 ? "Expected folder files were found; title compatibility remains unverified."
                 : "No complete folder check has passed. You can still finish setup and select a folder later.";
-            return $"{folder}\n\n{_folderStatus()}\n\nNo game files or settings will be downloaded. Finish saves the selected local folder and current launcher options.";
+            return $"{folder}\n\n{_folderStatus()}\n\nGPU: {_hardware.GpuName}\nProfile: {(_seriesS.IsChecked == true ? "Series S (may fall back to Series X)" : "Series X")}\nShader warming: {(_warmCache.IsChecked == true ? "enabled" : "disabled")}\n\nFinish saves the selected local folder and launcher options.";
         }
 
         private void SelectGameFolder_Click(object sender, RoutedEventArgs e)

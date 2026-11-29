@@ -99,3 +99,14 @@ Console.WriteLine("Hardware, profile-selection, and memory-preset tests passed (
 var actual = HardwareProbe.Collect();
 var actualReport = HardwareCompatibility.Assess(actual);
 Console.WriteLine($"Runtime probe: {actual.CpuName} ({actual.CpuArchitecture}, {actual.LogicalCores} logical processors); {actual.GpuName}, vendor 0x{actual.GpuVendorId:X4}, non-UMA={actual.HasDedicatedGpu}, LUID={actual.GpuAdapterLuid:X16}, driver={actual.DriverVersionDisplay}; D3D12 FL 12_0={actual.D3D12Available}; SM=0x{actual.HighestShaderModel:X}; waves={actual.WaveLaneMin}..{actual.WaveLaneMax}; mesh tier={actual.MeshShaderTier}; RAM={actual.AvailableRamBytes}/{actual.TotalRamBytes}; assessment={actualReport.Status}.");
+var adapters = HardwareProbe.EnumerateAdapters();
+Console.WriteLine($"DXGI adapters: {string.Join(" | ", adapters.Select(adapter => adapter.DisplayName))}");
+var staleSelection = HardwareProbe.Collect(ulong.MaxValue);
+Assert(!staleSelection.D3D12Available && staleSelection.GpuAdapterLuid == 0 && staleSelection.D3D12Error.Contains("unavailable", StringComparison.OrdinalIgnoreCase),
+    "A stale or missing user-selected adapter must not silently fall back to another GPU.");
+if (adapters.Count > 0)
+{
+    var exactSelection = HardwareProbe.Collect(adapters[0].Luid);
+    Assert(exactSelection.GpuAdapterLuid == adapters[0].Luid, "A selected adapter probe must report the exact requested DXGI LUID.");
+}
+Console.WriteLine("GPU enumeration, explicit LUID selection, and missing-adapter no-fallback checks passed.");
