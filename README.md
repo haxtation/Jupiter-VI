@@ -61,6 +61,7 @@ package yet.
 - [Compatibility status](docs/COMPATIBILITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Diagnostics export](docs/DIAGNOSTICS.md)
+- [Launcher configuration](docs/CONFIGURATION.md)
 - [Release process](docs/RELEASE.md)
 - [Asset policy](docs/asset-policy.md)
 

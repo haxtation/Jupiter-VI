@@ -19,6 +19,7 @@ namespace NeptuneVI
     public partial class MainWindow : Window
     {
         private const string ConfigFileName = "neptune_gui_config.json";
+        private const int CurrentConfigVersion = 1;
         private static readonly Regex AbsolutePathLine = new(@"(?i)(?:\b[A-Z]:\\|\\\\)[^\r\n]+", RegexOptions.Compiled);
         private static readonly Regex UserFolderName = new(@"(?i)(\\Users\\)[^\\/\s]+", RegexOptions.Compiled);
         private static readonly Regex BearerCredential = new(@"(?i)(Authorization\s*:\s*Bearer\s+)\S+", RegexOptions.Compiled);
@@ -30,6 +31,7 @@ namespace NeptuneVI
         private bool _isGameValid;
         private bool _isBusy;
         private bool _isLoaded;
+        private bool _configReadOnly;
         private Process? _activeProcess;
         private HardwareInfo? _hw;
 
@@ -251,10 +253,13 @@ namespace NeptuneVI
 
         private void SaveConfig()
         {
+            if (_configReadOnly)
+                return;
             try
             {
                 var config = new Dictionary<string, string?>
                 {
+                    ["schema_version"] = CurrentConfigVersion.ToString(),
                     ["game_dir"] = _gameDirPath,
                     ["fsr_dll"] = _fsrDllPath,
                     ["console_mode"] = rbSeriesX.IsChecked == true ? "series_x" : "series_s",
@@ -272,7 +277,7 @@ namespace NeptuneVI
                     ["indirect_mode"] = cmbIndirectMode.SelectedIndex.ToString(),
                 };
                 string json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(GetConfigPath(), json);
+                WriteConfigAtomically(GetConfigPath(), json);
 
                 // Keep a matching victory.toml in %LOCALAPPDATA%\NeptuneVI\victory.toml
                 // (outside the repo, satisfying victory-core's asset policy)
@@ -281,6 +286,41 @@ namespace NeptuneVI
             catch (Exception ex)
             {
                 Log($"Error saving config: {ex.Message}");
+            }
+        }
+
+        private static void WriteConfigAtomically(string configPath, string json)
+        {
+            string? directory = Path.GetDirectoryName(configPath);
+            if (string.IsNullOrEmpty(directory))
+                throw new InvalidOperationException("Configuration path has no parent directory.");
+            Directory.CreateDirectory(directory);
+
+            string temporaryPath = Path.Combine(directory, $".{ConfigFileName}.{Guid.NewGuid():N}.tmp");
+            try
+            {
+                byte[] contents = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
+                using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(contents);
+                    stream.Flush(flushToDisk: true);
+                }
+
+                if (File.Exists(configPath))
+                {
+                    // Keep the last complete settings file available for manual recovery.
+                    File.Copy(configPath, configPath + ".bak", overwrite: true);
+                    File.Move(temporaryPath, configPath, overwrite: true);
+                }
+                else
+                {
+                    File.Move(temporaryPath, configPath);
+                }
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
             }
         }
 
@@ -320,6 +360,20 @@ namespace NeptuneVI
                 var config = JsonSerializer.Deserialize<Dictionary<string, string?>>(json);
                 if (config == null) return;
 
+                if (config.TryGetValue("schema_version", out string? versionText))
+                {
+                    if (!int.TryParse(versionText, out int version) || version < 1 || version > CurrentConfigVersion)
+                    {
+                        _configReadOnly = true;
+                        Log($"Configuration version '{versionText}' is unsupported. Settings were left unchanged.");
+                        return;
+                    }
+                }
+                else
+                {
+                    Log("Loading legacy unversioned GUI settings; the next save will migrate them to version 1.");
+                }
+
                 if (config.TryGetValue("console_mode", out string? consoleMode))
                 {
                     rbSeriesX.IsChecked = consoleMode != "series_s";
@@ -358,7 +412,8 @@ namespace NeptuneVI
             }
             catch (Exception ex)
             {
-                Log($"Error restoring config: {ex.Message}");
+                _configReadOnly = true;
+                Log($"Could not read GUI settings ({ex.GetType().Name}). Existing file is preserved and autosave is disabled for this session.");
             }
         }
 
