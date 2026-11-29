@@ -12,7 +12,7 @@
     <Product>Jupiter-VI</Product>
     <Company>Jupiter-VI contributors</Company>
     <ApplicationIcon>jupiter.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Description>Jupiter-VI - experimental Windows emulator frontend</Description>
     <Copyright>GPL-3.0-or-later</Copyright>
   </PropertyGroup>

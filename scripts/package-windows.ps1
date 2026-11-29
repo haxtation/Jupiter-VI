@@ -6,6 +6,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$projectFile = Join-Path $repoRoot "gui\JupiterVI.csproj"
+$versionMatch = [regex]::Match((Get-Content -LiteralPath $projectFile -Raw), '<Version>([^<]+)</Version>')
+if (-not $versionMatch.Success) { throw "Could not read the launcher version from $projectFile." }
+$projectVersion = $versionMatch.Groups[1].Value
 Push-Location $repoRoot
 try {
     if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
@@ -159,7 +163,7 @@ try {
     $workingTreeState = if ([string]::IsNullOrWhiteSpace($gitStatus)) { "clean" } else { "dirty; includes source changes" }
     $packageManifest = @(
         "Jupiter-VI Windows x64 portable package",
-        "Project version: 0.1.0",
+        "Project version: $projectVersion",
         "Source revision: $commit",
         "Working tree: $workingTreeState",
         "Architecture: x86_64-pc-windows-msvc / win-x64 (verified from PE headers)",
