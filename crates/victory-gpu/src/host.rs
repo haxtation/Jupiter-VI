@@ -697,7 +697,21 @@ fn create() -> windows::core::Result<Host> {
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
             tracing::info!("host device on the software adapter (WARP)");
         } else {
-            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)?;
+            let adapter = select_dedicated_adapter()?;
+            let desc = adapter.GetDesc1()?;
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
+            let end = desc
+                .Description
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(desc.Description.len());
+            tracing::info!(
+                gpu = %String::from_utf16_lossy(&desc.Description[..end]),
+                vendor_id = format_args!("{:#06x}", desc.VendorId),
+                dedicated_bytes = desc.DedicatedVideoMemory,
+                shared_bytes = desc.SharedSystemMemory,
+                "selected non-UMA D3D12 adapter"
+            );
         }
         let device = device.ok_or_else(windows::core::Error::empty)?;
         // `VICTORY_D3D12_BACKGROUND=0`: the runtime's background work (the
@@ -755,6 +769,22 @@ fn create() -> windows::core::Result<Host> {
         let adapter = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))
             .and_then(|factory| factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid()))
             .ok();
+        if let Some(adapter) = &adapter
+            && let Ok(desc) = adapter.GetDesc1()
+        {
+            let end = desc
+                .Description
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(desc.Description.len());
+            tracing::info!(
+                gpu = %String::from_utf16_lossy(&desc.Description[..end]),
+                vendor_id = format_args!("{:#06x}", desc.VendorId),
+                dedicated_bytes = desc.DedicatedVideoMemory,
+                shared_bytes = desc.SharedSystemMemory,
+                "host D3D12 adapter selected"
+            );
+        }
         tracing::info!("host D3D12 device ready");
         Ok(Host {
             device,
@@ -772,6 +802,88 @@ fn create() -> windows::core::Result<Host> {
             presenter: Mutex::new(None),
             adapter,
         })
+    }
+}
+
+/// Selects a non-UMA hardware adapter for emulator rendering. The optional
+/// LUID comes from the launcher's high-performance adapter probe; absent it,
+/// DXGI high-performance enumeration is used when available. The first
+/// adapter whose D3D12 architecture reports `UMA == false` wins. Unknown
+/// architecture is rejected conservatively.
+fn select_dedicated_adapter() -> windows::core::Result<IDXGIAdapter1> {
+    unsafe {
+        let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+        let factory6 = factory.cast::<IDXGIFactory6>().ok();
+        let requested = std::env::var("VICTORY_GPU_LUID")
+            .ok()
+            .and_then(|value| u64::from_str_radix(value.trim_start_matches("0x"), 16).ok());
+        let mut index = 0;
+        loop {
+            let mut adapter_result = match &factory6 {
+                Some(factory6) => factory6.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
+                    index,
+                    DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                ),
+                None => factory.EnumAdapters1(index),
+            };
+            if index == 0 && adapter_result.is_err() && factory6.is_some() {
+                tracing::warn!("high-performance DXGI enumeration failed; retrying standard adapter enumeration");
+                adapter_result = factory.EnumAdapters1(index);
+            }
+            let adapter = match adapter_result {
+                Ok(adapter) => adapter,
+                Err(_) => break,
+            };
+            index += 1;
+            let desc = adapter.GetDesc1()?;
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            let luid = ((desc.AdapterLuid.HighPart as u32 as u64) << 32)
+                | desc.AdapterLuid.LowPart as u64;
+            if requested.is_some_and(|requested| requested != luid) {
+                continue;
+            }
+            let mut candidate: Option<ID3D12Device> = None;
+            if D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut candidate).is_err() {
+                if requested == Some(luid) {
+                    return Err(windows::core::Error::from_hresult(
+                        windows::Win32::Foundation::E_FAIL,
+                    ));
+                }
+                continue;
+            }
+            let Some(candidate) = candidate else { continue };
+            let mut architecture = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
+            if candidate
+                .CheckFeatureSupport(
+                    D3D12_FEATURE_ARCHITECTURE1,
+                    (&raw mut architecture).cast(),
+                    size_of_val(&architecture) as u32,
+                )
+                .is_err()
+            {
+                if requested == Some(luid) {
+                    return Err(windows::core::Error::from_hresult(
+                        windows::Win32::Foundation::E_FAIL,
+                    ));
+                }
+                continue;
+            }
+            if architecture.UMA.as_bool() {
+                if requested == Some(luid) {
+                    return Err(windows::core::Error::from_hresult(
+                        windows::Win32::Foundation::E_FAIL,
+                    ));
+                }
+                continue;
+            }
+            tracing::info!(luid = format_args!("{luid:016x}"), "D3D12 adapter architecture reports non-UMA");
+            return Ok(adapter);
+        }
+        Err(windows::core::Error::from_hresult(
+            windows::Win32::Foundation::E_FAIL,
+        ))
     }
 }
 

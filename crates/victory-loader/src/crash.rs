@@ -81,7 +81,7 @@ pub fn log_crashes_to(file: std::path::PathBuf) {
 pub fn log_crash(text: &str) {
     let _ = FIRST_FAILURE.set(first_failure_kind(text));
     eprint!("{text}");
-    append_to_log(&text);
+    append_to_log(text);
 }
 
 fn first_failure_kind(text: &str) -> &'static str {

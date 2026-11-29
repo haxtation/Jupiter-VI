@@ -26,7 +26,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
-dotnet build .\gui\NeptuneVI.csproj -c Release
+dotnet build .\gui\JupiterVI.csproj -c Release
 cargo xtask policy
 ```
 

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 
-namespace NeptuneVI
+namespace JupiterVI
 {
     public sealed class HardwareInfo
     {
@@ -11,13 +11,18 @@ namespace NeptuneVI
         public string CpuVendor { get; init; } = "Unknown";
         public int LogicalCores { get; init; }
         public bool IsIntelCpu { get; init; }
+        public string CpuArchitecture { get; init; } = "Unknown";
 
         public string GpuName { get; init; } = "Unknown GPU";
         public uint GpuVendorId { get; init; }
+        public ulong GpuAdapterLuid { get; init; }
+        public bool HasDedicatedGpu { get; init; }
+        public ulong DriverVersion { get; init; }
+        public string DriverVersionDisplay => DriverVersion == 0
+            ? "unavailable"
+            : $"{(DriverVersion >> 48) & 0xffff}.{(DriverVersion >> 32) & 0xffff}.{(DriverVersion >> 16) & 0xffff}.{DriverVersion & 0xffff}";
         public ulong DedicatedVramBytes { get; init; }
         public ulong SharedSystemBytes { get; init; }
-        public bool IsIntelIntegratedGpu { get; init; }
-
         public bool D3D12Available { get; init; }
         public uint HighestShaderModel { get; init; }
         public bool SupportsSm66 => HighestShaderModel >= 0x66;
@@ -35,12 +40,16 @@ namespace NeptuneVI
     internal static class HardwareProbe
     {
         private static readonly Guid IID_IDXGIFactory1 = new("770aae78-f26f-4dba-a829-253c83d1b387");
+        private static readonly Guid IID_IDXGIFactory6 = new("c1b6694f-ff09-44a9-b03c-77900a0a1d17");
+        private static readonly Guid IID_IDXGIAdapter1 = new("29038f61-3839-4626-91fd-086879011a05");
         private static readonly Guid IID_ID3D12Device = new("189819f1-1db6-4b57-be54-1821339b85f7");
+        private static readonly Guid IID_IDXGIDevice = new("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
 
         private const uint D3D_FEATURE_LEVEL_12_0 = 0xc000;
         private const uint D3D12_FEATURE_SHADER_MODEL = 7;
         private const uint D3D12_FEATURE_D3D12_OPTIONS1 = 8;
         private const uint D3D12_FEATURE_D3D12_OPTIONS7 = 32;
+        private const uint D3D12_FEATURE_ARCHITECTURE1 = 16;
         private const uint D3D_SHADER_MODEL_6_6 = 0x66;
         private const uint DXGI_ADAPTER_FLAG_SOFTWARE = 2;
 
@@ -52,6 +61,9 @@ namespace NeptuneVI
 
             string gpuName = "Unknown GPU";
             uint gpuVendorId = 0;
+            ulong driverVersion = 0;
+            ulong gpuAdapterLuid = 0;
+            bool hasDedicatedGpu = false;
             ulong dedicatedVram = 0;
             ulong sharedMem = 0;
             bool d3d12Ok = false;
@@ -64,6 +76,9 @@ namespace NeptuneVI
             ProbeDxgiAndD3D12(
                 ref gpuName,
                 ref gpuVendorId,
+                ref gpuAdapterLuid,
+                ref hasDedicatedGpu,
+                ref driverVersion,
                 ref dedicatedVram,
                 ref sharedMem,
                 ref d3d12Ok,
@@ -76,24 +91,20 @@ namespace NeptuneVI
             bool isIntelCpu = cpuVendor.Contains("Intel", StringComparison.OrdinalIgnoreCase) ||
                               cpuName.Contains("Intel", StringComparison.OrdinalIgnoreCase);
 
-            bool isIntelIgpu = gpuVendorId == 0x8086 ||
-                               (gpuName.Contains("Intel", StringComparison.OrdinalIgnoreCase) &&
-                                (gpuName.Contains("UHD", StringComparison.OrdinalIgnoreCase) ||
-                                 gpuName.Contains("HD Graphics", StringComparison.OrdinalIgnoreCase) ||
-                                 gpuName.Contains("Iris", StringComparison.OrdinalIgnoreCase) ||
-                                 dedicatedVram < 512UL * 1024 * 1024));
-
             return new HardwareInfo
             {
                 CpuName = cpuName,
                 CpuVendor = cpuVendor,
                 LogicalCores = Environment.ProcessorCount,
                 IsIntelCpu = isIntelCpu,
+                CpuArchitecture = RuntimeInformation.OSArchitecture.ToString(),
                 GpuName = gpuName,
                 GpuVendorId = gpuVendorId,
+                GpuAdapterLuid = gpuAdapterLuid,
+                HasDedicatedGpu = hasDedicatedGpu,
+                DriverVersion = driverVersion,
                 DedicatedVramBytes = dedicatedVram,
                 SharedSystemBytes = sharedMem,
-                IsIntelIntegratedGpu = isIntelIgpu,
                 D3D12Available = d3d12Ok,
                 HighestShaderModel = highestSm,
                 WaveLaneMin = waveMin,
@@ -157,6 +168,9 @@ namespace NeptuneVI
         private static void ProbeDxgiAndD3D12(
             ref string gpuName,
             ref uint gpuVendorId,
+            ref ulong gpuAdapterLuid,
+            ref bool hasDedicatedGpu,
+            ref ulong driverVersion,
             ref ulong dedicatedVram,
             ref ulong sharedMem,
             ref bool d3d12Ok,
@@ -175,10 +189,9 @@ namespace NeptuneVI
                 int hr = CreateDXGIFactory1(ref factoryIid, out factory);
                 if (hr >= 0 && factory != IntPtr.Zero)
                 {
-                    var enumAdapters1 = GetVtblDelegate<EnumAdapters1Delegate>(factory, 12);
                     for (uint i = 0; ; i++)
                     {
-                        int enumHr = enumAdapters1(factory, i, out IntPtr adapter);
+                        int enumHr = EnumHighPerformanceAdapter(factory, i, out IntPtr adapter);
                         if (enumHr < 0 || adapter == IntPtr.Zero)
                             break;
 
@@ -189,10 +202,20 @@ namespace NeptuneVI
                             {
                                 bool isSoftware = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ||
                                                   (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
-                                if (!isSoftware)
+                                if (!isSoftware && IsNonUmaAdapter(adapter))
                                 {
                                     gpuName = ExtractFixedString(desc.Description);
                                     gpuVendorId = desc.VendorId;
+                                    gpuAdapterLuid = unchecked((ulong)desc.AdapterLuid);
+                                    hasDedicatedGpu = true;
+                                    try
+                                    {
+                                        var checkInterfaceSupport = GetVtblDelegate<CheckInterfaceSupportDelegate>(adapter, 9);
+                                        Guid driverInterface = IID_IDXGIDevice;
+                                        if (checkInterfaceSupport(adapter, ref driverInterface, out long version) >= 0)
+                                            driverVersion = unchecked((ulong)version);
+                                    }
+                                    catch { /* Driver version is optional; preserve other capability data. */ }
                                     dedicatedVram = desc.DedicatedVideoMemory.ToUInt64();
                                     sharedMem = desc.SharedSystemMemory.ToUInt64();
                                     chosenAdapter = adapter;
@@ -212,6 +235,38 @@ namespace NeptuneVI
             catch (Exception ex)
             {
                 d3d12Err = $"DXGI probe failed: {ex.Message}";
+            }
+
+            // If DXGI exposed hardware but no non-UMA adapter passed the
+            // architecture query, report a D3D12 device only for diagnostics.
+            // The emulator core independently refuses UMA/unknown adapters.
+            if (chosenAdapter == IntPtr.Zero && factory != IntPtr.Zero)
+            {
+                try
+                {
+                    for (uint i = 0; ; i++)
+                    {
+                        int enumHr = EnumHighPerformanceAdapter(factory, i, out IntPtr adapter);
+                        if (enumHr < 0 || adapter == IntPtr.Zero) break;
+                        try
+                        {
+                            var getDesc1 = GetVtblDelegate<GetDesc1Delegate>(adapter, 10);
+                            if (getDesc1(adapter, out DXGI_ADAPTER_DESC1 desc) >= 0 &&
+                                (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0)
+                            {
+                                gpuName = ExtractFixedString(desc.Description);
+                                gpuVendorId = desc.VendorId;
+                                dedicatedVram = desc.DedicatedVideoMemory.ToUInt64();
+                                sharedMem = desc.SharedSystemMemory.ToUInt64();
+                                chosenAdapter = adapter;
+                                adapter = IntPtr.Zero;
+                                break;
+                            }
+                        }
+                        finally { if (adapter != IntPtr.Zero) ReleaseCom(adapter); }
+                    }
+                }
+                catch (Exception ex) { d3d12Err = $"DXGI fallback probe failed: {ex.Message}"; }
             }
 
             try
@@ -281,6 +336,54 @@ namespace NeptuneVI
             }
         }
 
+        private static bool IsNonUmaAdapter(IntPtr adapter)
+        {
+            Guid devIid = IID_ID3D12Device;
+            int hr = D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, ref devIid, out IntPtr device);
+            if (hr < 0 || device == IntPtr.Zero) return false;
+            try
+            {
+                var checkSupport = GetVtblDelegate<CheckFeatureSupportDelegate>(device, 13);
+                IntPtr architecture = Marshal.AllocHGlobal(20);
+                try
+                {
+                    for (int i = 0; i < 20; i++) Marshal.WriteByte(architecture, i, 0);
+                    return checkSupport(device, D3D12_FEATURE_ARCHITECTURE1, architecture, 20) >= 0 &&
+                           Marshal.ReadInt32(architecture, 8) == 0;
+                }
+                finally { Marshal.FreeHGlobal(architecture); }
+            }
+            catch { return false; }
+            finally { ReleaseCom(device); }
+        }
+
+        private static int EnumHighPerformanceAdapter(IntPtr factory, uint index, out IntPtr adapter)
+        {
+            adapter = IntPtr.Zero;
+            Guid factory6Iid = IID_IDXGIFactory6;
+            if (Marshal.QueryInterface(factory, ref factory6Iid, out IntPtr factory6) >= 0 && factory6 != IntPtr.Zero)
+            {
+                try
+                {
+                    // IDXGIFactory6::EnumAdapterByGpuPreference (vtable slot 29),
+                    // DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE = 2.
+                    var enumerate = GetVtblDelegate<EnumAdapterByGpuPreferenceDelegate>(factory6, 29);
+                    Guid adapterIid = IID_IDXGIAdapter1;
+                    int result = enumerate(factory6, index, 2, ref adapterIid, out adapter);
+                    if (result >= 0 || index != 0) return result;
+                    if (adapter != IntPtr.Zero)
+                    {
+                        ReleaseCom(adapter);
+                        adapter = IntPtr.Zero;
+                    }
+                }
+                finally { ReleaseCom(factory6); }
+            }
+
+            var enumAdapters1 = GetVtblDelegate<EnumAdapters1Delegate>(factory, 12);
+            return enumAdapters1(factory, index, out adapter);
+        }
+
         private static T GetVtblDelegate<T>(IntPtr comPtr, int vtblIndex) where T : Delegate
         {
             IntPtr vtbl = Marshal.ReadIntPtr(comPtr);
@@ -309,7 +412,13 @@ namespace NeptuneVI
         private delegate int EnumAdapters1Delegate(IntPtr self, uint index, out IntPtr adapter);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int EnumAdapterByGpuPreferenceDelegate(IntPtr self, uint index, int preference, ref Guid iid, out IntPtr adapter);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int GetDesc1Delegate(IntPtr self, out DXGI_ADAPTER_DESC1 desc);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int CheckInterfaceSupportDelegate(IntPtr self, ref Guid interfaceName, out long userModeDriverVersion);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int CheckFeatureSupportDelegate(IntPtr self, uint feature, IntPtr data, uint size);

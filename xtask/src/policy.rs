@@ -31,16 +31,16 @@ const ALLOWED_NAMES: &[&str] = &[
 /// Paths explicitly exempted, with a reason. Keep this empty if at all possible.
 const EXCEPTIONS: &[(&str, &str)] = &[
     (
-        "docs/assets/banner.svg",
-        "the README banner: hand-written vector text and shapes, nothing from the game (zm0kie, 2026-11-25)",
+        "docs/assets/jupiter-vi-banner.png",
+        "the official Jupiter-VI README banner supplied for this project; it contains no game assets or game-derived material",
     ),
     (
-        "gui/neptune.ico",
-        "the existing launcher icon: inspected as a small abstract geometric mark, with no game imagery",
+        "gui/jupiter.ico",
+        "the Jupiter-VI application icon: a project-created abstract planet mark, with no game imagery",
     ),
     (
-    "crates/victory-formats/src/bcpack-tables.bin",
-    "the BCPack format's constant tables: nothing decodes without them and they cannot be derived (owner's decision, 2026-11-23; docs/asset-policy.md)",
+        "crates/victory-formats/src/bcpack-tables.bin",
+        "the BCPack format's constant tables: nothing decodes without them and they cannot be derived (owner's decision, 2026-11-23; docs/asset-policy.md)",
     ),
 ];
 

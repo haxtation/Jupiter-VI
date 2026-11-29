@@ -4,7 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
 
-namespace NeptuneVI
+namespace JupiterVI
 {
     public sealed class SetupWizardWindow : Window
     {

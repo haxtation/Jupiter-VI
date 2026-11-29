@@ -1,7 +1,7 @@
 # First-run setup
 
 On a PC with no existing Jupiter-VI GUI settings, the launcher opens the setup
-wizard. Open it later from **Setup & settings → Run Setup Wizard…**.
+wizard. Open it later from **Game Setup & Settings → Run Setup Wizard…**.
 
 The steps:
 

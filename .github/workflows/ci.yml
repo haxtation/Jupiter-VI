@@ -29,7 +29,9 @@ jobs:
       - name: Clippy, diagnostics build
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Build WPF frontend
-        run: dotnet build .\gui\NeptuneVI.csproj -c Release
+        run: dotnet build .\gui\JupiterVI.csproj -c Release
+      - name: Test launcher hardware compatibility classification
+        run: dotnet run --project .\gui.tests\HardwareCompatibility.Tests.csproj -c Release
       - name: Package portable Windows build
         run: .\scripts\package-windows.ps1 -OutputRoot .\artifacts
       - uses: actions/upload-artifact@v4
