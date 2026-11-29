@@ -215,8 +215,11 @@ pub extern "system" fn DisableThreadLibraryCalls(module: *mut c_void) -> i32 {
 pub extern "system" fn OutputDebugStringA(text: *const u8) {
     if !text.is_null() {
         let text = narrow(text);
-        host::note_title_output(text.trim());
-        tracing::info!(target: "title", "{}", text.trim_end());
+        tracing::info!(
+            target: "title",
+            guest_message_bytes = text.len(),
+            "guest debug output omitted"
+        );
     }
 }
 
@@ -224,8 +227,11 @@ pub extern "system" fn OutputDebugStringA(text: *const u8) {
 pub extern "system" fn OutputDebugStringW(text: *const u16) {
     if !text.is_null() {
         let text = wide(text);
-        host::note_title_output(text.trim());
-        tracing::info!(target: "title", "{}", text.trim_end());
+        tracing::info!(
+            target: "title",
+            guest_message_bytes = text.len(),
+            "guest debug output omitted"
+        );
     }
 }
 
@@ -567,10 +573,6 @@ mod host {
         unsafe { victory_loader::report_unhandled(info.cast()) };
     }
 
-    pub(super) fn note_title_output(line: &str) {
-        victory_loader::note_title_output(line);
-    }
-
     /// Our caller's callers, as `module+rva`.
     pub(super) fn callers() -> String {
         let mut frames = [std::ptr::null_mut(); 12];
@@ -652,8 +654,6 @@ mod host {
     pub(super) fn set_unhandled_exception_filter(_: extern "system" fn(*const c_void) -> i32) {}
 
     pub(super) fn report_unhandled(_: *const c_void) {}
-
-    pub(super) fn note_title_output(_: &str) {}
 
     pub(super) fn callers() -> String {
         String::new()

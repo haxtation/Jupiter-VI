@@ -766,6 +766,9 @@ fn map_pages(physical: &mut Physical, base: usize, n: usize, pages: Option<&[usi
     let mut i = 0;
     while i < n {
         let Some(first) = physical.pages.get(&pages[i]).cloned() else {
+            victory_loader::log_crash(
+                "VIctory: XMemMapPhysicalPages failed: guest request referenced an unknown physical page.\n",
+            );
             tracing::warn!(page = pages[i], "XMemMapPhysicalPages: unknown page");
             return false;
         };
@@ -1089,14 +1092,16 @@ fn map(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
     #[cfg(feature = "diagnostics")]
     let began = std::time::Instant::now();
     // SAFETY: splits the placeholder around the range (failing harmlessly
-    // when the range is the whole placeholder), then maps the section
-    // there; both act only on placeholders.
-    let view = unsafe {
+    // when the range is the whole placeholder), then maps the section there.
+    let split = unsafe {
         VirtualFree(
             base as *mut c_void,
             len,
             MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
-        );
+        )
+    };
+    let split_error = (split == 0).then(std::io::Error::last_os_error);
+    let view = unsafe {
         MapViewOfFile3(
             slice.section.0,
             GetCurrentProcess(),
@@ -1110,10 +1115,22 @@ fn map(physical: &mut Physical, base: usize, len: usize, slice: Slice) -> bool {
         )
     };
     if view.Value as usize != base {
+        let error = std::io::Error::last_os_error();
+        if !view.Value.is_null() {
+            // SAFETY: an unexpected view returned by MapViewOfFile3; do not
+            // leak it when the requested placeholder could not be replaced.
+            unsafe { UnmapViewOfFile2(GetCurrentProcess(), view, 0) };
+        }
+        let split = split_error
+            .as_ref()
+            .map_or_else(String::new, |error| format!("; placeholder split: {error}"));
+        victory_loader::log_crash(&format!(
+            "VIctory: XMemMapPhysicalPages failed: host mapping did not replace the requested placeholder ({error}){split}.\n"
+        ));
         tracing::warn!(
             address = format_args!("{base:#x}"),
             len,
-            error = %std::io::Error::last_os_error(),
+            %error,
             "mapping physical pages failed (not a placeholder?)"
         );
         return false;

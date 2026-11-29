@@ -4,8 +4,8 @@
 //!
 //! [`crate::bvh`] says what the instruction computes and is the reference:
 //! the code made here does the same float operations in the same order
-//! (DXIL float operations carry no fast-math flags, so the host may not
-//! reorder or fuse them), and the tests in `intersect_tests.rs` run it on
+//! (the emitted arithmetic is marked `dx.precise` so the driver may not
+//! reorder or contract it), and the tests in `intersect_tests.rs` run it on
 //! the card against the reference.
 //!
 //! The title's nodes are in title memory, named by address: they are read
@@ -59,6 +59,14 @@ struct Ray {
 }
 
 impl<'a> Lower<'a> {
+    /// Marks a float value's producing instruction as precise in DXIL.
+    /// Intel's driver otherwise contracts edge products and changes exact
+    /// zero barycentrics into small negative values on boundary hits.
+    fn precise_f32(&mut self, value: V) -> V {
+        self.s.m.precise(value);
+        value
+    }
+
     /// `image_bvh_intersect_ray` and `image_bvh64_intersect_ray`.
     pub(super) fn bvh(&mut self, inst: &Inst, b: usize, i: usize) -> Result<(), Why> {
         let Fields::Image {
@@ -456,12 +464,12 @@ impl<'a> Lower<'a> {
             let byte = self.s.m.bin(c, Bin::Mul, vertex, k12);
             let words = self.bvh_node_words(at, Some(byte), 0, 3);
             // Relative to the ray's origin.
-            let r: Vec<V> = (0..3)
-                .map(|a| {
-                    let f = self.as_float(words[a]);
-                    self.s.m.bin(c, Bin::Sub, f, ray.origin[a])
-                })
-                .collect();
+            let mut r = Vec::with_capacity(3);
+            for a in 0..3 {
+                let f = self.as_float(words[a]);
+                let value = self.s.m.bin(c, Bin::Sub, f, ray.origin[a]);
+                r.push(self.precise_f32(value));
+            }
             p.push([r[0], r[1], r[2]]);
         }
         // The ray's largest axis z, and x and y after it in an order that
@@ -495,15 +503,22 @@ impl<'a> Lower<'a> {
         let d = axes(self, ray.direction);
         let sz = pick(self, ray.inverse, 0);
         let sx = self.s.m.bin(c, Bin::Mul, d[0], sz);
+        let sx = self.precise_f32(sx);
         let sy = self.s.m.bin(c, Bin::Mul, d[1], sz);
+        let sy = self.precise_f32(sy);
         let mut sheared = Vec::with_capacity(3);
         for r in p {
             let r = axes(self, r);
             let x = self.s.m.bin(c, Bin::Mul, sx, r[2]);
+            let x = self.precise_f32(x);
             let x = self.s.m.bin(c, Bin::Sub, r[0], x);
+            let x = self.precise_f32(x);
             let y = self.s.m.bin(c, Bin::Mul, sy, r[2]);
+            let y = self.precise_f32(y);
             let y = self.s.m.bin(c, Bin::Sub, r[1], y);
+            let y = self.precise_f32(y);
             let z = self.s.m.bin(c, Bin::Mul, sz, r[2]);
+            let z = self.precise_f32(z);
             sheared.push((x, y, z));
         }
         let [(ax, ay, az), (bx, by, bz), (cx, cy, cz)] = sheared[..] else {
@@ -512,8 +527,11 @@ impl<'a> Lower<'a> {
         // p * q - r * s.
         let cross = |l: &mut Self, p: V, q: V, r: V, s: V| {
             let a = l.s.m.bin(c, Bin::Mul, p, q);
+            let a = l.precise_f32(a);
             let b = l.s.m.bin(c, Bin::Mul, r, s);
-            l.s.m.bin(c, Bin::Sub, a, b)
+            let b = l.precise_f32(b);
+            let difference = l.s.m.bin(c, Bin::Sub, a, b);
+            l.precise_f32(difference)
         };
         let u = cross(self, cx, by, cy, bx);
         let v = cross(self, ax, cy, ay, cx);
@@ -530,12 +548,19 @@ impl<'a> Lower<'a> {
         let outside = self.s.m.bin(c, Bin::And, behind, before);
         let inside = self.s.m.bin(c, Bin::Xor, outside, on);
         let det = self.s.m.bin(c, Bin::Add, v, w);
+        let det = self.precise_f32(det);
         let det = self.s.m.bin(c, Bin::Add, u, det);
+        let det = self.precise_f32(det);
         let t = self.s.m.bin(c, Bin::Mul, u, az);
+        let t = self.precise_f32(t);
         let t2 = self.s.m.bin(c, Bin::Mul, v, bz);
+        let t2 = self.precise_f32(t2);
         let t = self.s.m.bin(c, Bin::Add, t, t2);
+        let t = self.precise_f32(t);
         let t2 = self.s.m.bin(c, Bin::Mul, w, cz);
+        let t2 = self.precise_f32(t2);
         let t = self.s.m.bin(c, Bin::Add, t, t2);
+        let t = self.precise_f32(t);
         // The distance is not negative: the numerator has the
         // denominator's sign (or is 0). Ordered compares: a denominator
         // of 0 or a NaN is a miss.

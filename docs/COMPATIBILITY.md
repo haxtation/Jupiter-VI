@@ -27,6 +27,13 @@ Wave16 and lacks mesh shaders. The current translator and mesh pipeline do
 not support those capabilities. A Series S guest profile does not change
 these host facts.
 
+The BVH triangle-intersection lowering marks its arithmetic `dx.precise`.
+Without that annotation, the Intel driver contracted edge products and
+produced tiny negative barycentric values for an exact-vertex hit. The
+synthetic host-buffer and title-memory intersection tests now pass on this
+Intel device. This verifies that specific translated operation only; it does
+not verify GTA VI startup or rendering.
+
 ## Existing frontend controls
 
 These controls connect to current emulator behavior:
@@ -74,8 +81,9 @@ account authentication or ownership.
 ## Test scope
 
 Record each compatibility claim with the exact GPU, driver, OS, emulator
-revision, and test performed. Shader translation tests and emulator startup
-tests do not establish that a commercial game launches or renders correctly.
-The Intel UHD shader-suite run recorded during development had 233 passing,
-9 failing hardware-backed tests, and 2 ignored tests. That result is not a
-successful game-launch test.
+revision, and test performed. After the BVH precision fix, the Intel UHD
+shader suite had 237 passing tests, 5 failing hardware-backed pipeline tests,
+and 2 ignored tests. The remaining failures involve Float64 operations, LDS
+atomic operations, and lane permutation. Shader translation tests and emulator
+startup tests do not establish that a commercial game launches or renders
+correctly; this run is not a successful game-launch test.

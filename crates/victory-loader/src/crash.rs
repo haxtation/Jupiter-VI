@@ -24,7 +24,7 @@ use windows_sys::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleFileNameW, GetModuleHandleExW,
 };
-use windows_sys::Win32::System::Threading::GetCurrentThreadStackLimits;
+use windows_sys::Win32::System::Threading::{GetCurrentThreadId, GetCurrentThreadStackLimits};
 
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 /// Frames listed per report.
@@ -45,6 +45,21 @@ pub fn save_on_crash(ranges: Vec<(usize, usize, std::path::PathBuf)>) {
 /// The file crash reports are appended to, besides being printed.
 static LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
+/// The first summary of an earlier host-side failure, without its raw text
+/// (which can contain private paths or other machine-specific details).
+static FIRST_FAILURE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// Lock-free guest memory totals sampled by the unhandled-exception handler.
+/// The provider must only read atomics and must not allocate or take locks.
+pub type GuestMemoryStats = fn() -> [u64; 4];
+static GUEST_MEMORY_STATS: std::sync::OnceLock<GuestMemoryStats> = std::sync::OnceLock::new();
+
+/// Registers a lock-free provider for tagged guest image, page-view,
+/// reservation, and large-heap range totals.
+pub fn set_guest_memory_stats(provider: GuestMemoryStats) {
+    let _ = GUEST_MEMORY_STATS.set(provider);
+}
+
 /// Also appends every unhandled-exception report and panic to `file`, so a
 /// crash can be read after the console is gone.
 pub fn log_crashes_to(file: std::path::PathBuf) {
@@ -53,21 +68,28 @@ pub fn log_crashes_to(file: std::path::PathBuf) {
         std::panic::set_hook(Box::new(move |info| {
             print(info);
             append_to_log(&format!(
-                "VIctory: panic on thread {:?}: {info}\n{}",
-                std::thread::current().name().unwrap_or("?"),
-                title_output()
+                "VIctory: panic on thread {:?}: {info}",
+                std::thread::current().name().unwrap_or("?")
             ));
         }));
     }
 }
 
 /// Appends a failure that is not an exception (the host GPU's) to the crash
-/// log, with the title's last debug output, and prints it.
+/// log and prints it. Guest debug strings are deliberately not copied into
+/// crash diagnostics.
 pub fn log_crash(text: &str) {
-    let text = format!("{text}
-{}", title_output());
+    let _ = FIRST_FAILURE.set(first_failure_kind(text));
     eprint!("{text}");
     append_to_log(&text);
+}
+
+fn first_failure_kind(text: &str) -> &'static str {
+    if text.contains("Windows commit limit reached") || text.contains("os error 1455") {
+        "Windows commit limit (error 1455)"
+    } else {
+        "an earlier host-side failure was logged"
+    }
 }
 
 fn append_to_log(text: &str) {
@@ -80,32 +102,6 @@ fn append_to_log(text: &str) {
     if let Ok(mut f) = opened {
         let _ = write!(f, "unix time {now}, process {}\n{text}\n", std::process::id());
     }
-}
-
-/// The title's last lines of debug output, kept for crash reports.
-static SAID: std::sync::Mutex<std::collections::VecDeque<String>> =
-    std::sync::Mutex::new(std::collections::VecDeque::new());
-const SAID_LINES: usize = 8;
-
-/// Keeps a line of the title's debug output for the next crash report.
-pub fn note_title_output(line: &str) {
-    if line.is_empty() {
-        return;
-    }
-    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    if said.len() == SAID_LINES {
-        said.pop_front();
-    }
-    said.push_back(line.to_owned());
-}
-
-/// The kept lines, one per report line; nothing if another thread holds
-/// them (it may be the one that faulted).
-fn title_output() -> String {
-    let Ok(said) = SAID.try_lock() else {
-        return String::new();
-    };
-    said.iter().map(|l| format!("  title said: {l}\n")).collect()
 }
 
 /// Installs the handlers; call once before running title code.
@@ -404,6 +400,17 @@ unsafe fn instruction_bytes(at: usize) -> String {
     hex.join(" ")
 }
 
+/// The single byte at a breakpoint's reported address. For an x86 `int3`
+/// this is `cc`; keep the crash log to one byte so it does not copy a guest
+/// code window into exported diagnostics.
+///
+/// # Safety
+/// `at`'s page is readable.
+unsafe fn breakpoint_opcode(at: usize) -> String {
+    // SAFETY: the exception address is the instruction the CPU just fetched.
+    format!("{:02x}", unsafe { (at as *const u8).read() })
+}
+
 /// MSVC's code for a C++ `throw`, and its magic first parameter.
 const CPP_EXCEPTION: i32 = 0xE06D_7363_u32 as i32;
 const CPP_MAGIC: usize = 0x1993_0520;
@@ -468,6 +475,9 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
     } else if code == EXCEPTION_ILLEGAL_INSTRUCTION || code == EXCEPTION_PRIV_INSTRUCTION {
         // SAFETY: the CPU refused the instruction at `at`, so it fetched it.
         format!(" (code {})", unsafe { instruction_bytes(at) })
+    } else if code == EXCEPTION_BREAKPOINT {
+        // SAFETY: the CPU just fetched the breakpoint instruction at `at`.
+        format!(" (opcode {})", unsafe { breakpoint_opcode(at) })
     } else {
         String::new()
     };
@@ -484,6 +494,28 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
         code as u32,
         locate(at)
     ));
+    line(format!("  thread_id={}", unsafe { GetCurrentThreadId() }));
+    let context_rip = context.Rip as usize;
+    line(format!(
+        "  exception_address={at:#x}; context_rip={:#x} ({})",
+        context.Rip,
+        locate(context_rip)
+    ));
+    if let Some((name, base)) = module_base_and_name(at) {
+        let origin = if name
+            .get(..14)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("victory-image-"))
+        {
+            "mapped guest image"
+        } else {
+            "host module"
+        };
+        line(format!(
+            "  fault_origin={origin}; fault_module={name}; module_base={base:#x}; module_rva={:#x}",
+            at - base,
+        ));
+    }
+    line(format!("  eflags={:#x}", context.EFlags));
     line(format!(
         "  rax {:#x} rbx {:#x} rcx {:#x} rdx {:#x} rsi {:#x} rdi {:#x} rsp {:#x} rbp {:#x}",
         context.Rax,
@@ -506,13 +538,22 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
         context.R14,
         context.R15
     ));
+    if let Some(memory) = host_memory_snapshot() {
+        line(format!("  host_memory: {memory}"));
+    }
+    if let Some(stats) = GUEST_MEMORY_STATS.get() {
+        let [images, views, virtual_reserved, large_heaps] = stats();
+        line(format!(
+            "  guest_tracked_ranges_bytes: images={images} page_views={views} virtual_reservations={virtual_reserved} large_heap_blocks={large_heaps}"
+        ));
+    }
+    if let Some(&kind) = FIRST_FAILURE.get() {
+        line(format!("  first_prior_failure={kind}"));
+    }
     for (i, pc) in unwind(*context).into_iter().enumerate() {
         line(format!("  #{i:<2} {}", locate(pc as usize)));
     }
     if to_file {
-        let said = title_output();
-        eprint!("{said}");
-        text.push_str(&said);
         append_to_log(&text);
     }
     #[cfg(feature = "diagnostics")]
@@ -525,6 +566,57 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
             file.display()
         );
     }
+}
+
+/// Host process and system memory at the crash, without paths or process
+/// names. The values are best-effort snapshots from Windows.
+fn host_memory_snapshot() -> Option<String> {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetPerformanceInfo, K32GetProcessMemoryInfo, PERFORMANCE_INFORMATION,
+        PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    let process = unsafe { GetCurrentProcess() };
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: our own process and a sized writable structure.
+    let process_ok = unsafe { K32GetProcessMemoryInfo(process, &mut counters, counters.cb) } != 0;
+    let mut system = PERFORMANCE_INFORMATION {
+        cb: size_of::<PERFORMANCE_INFORMATION>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the buffer and size describe a writable PERFORMANCE_INFORMATION.
+    let system_ok = unsafe { K32GetPerformanceInfo(&mut system, system.cb) } != 0;
+    let mut global: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    global.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: a sized structure the system fills with aggregate memory values.
+    let global_ok = unsafe { GlobalMemoryStatusEx(&mut global) } != 0;
+    if !process_ok && !system_ok && !global_ok {
+        return None;
+    }
+    let mut fields = Vec::with_capacity(4);
+    if process_ok {
+        fields.push(format!("process_commit_bytes={}", counters.PagefileUsage));
+        fields.push(format!("working_set_bytes={}", counters.WorkingSetSize));
+    }
+    if system_ok && system.PageSize != 0 {
+        fields.push(format!(
+            "system_commit_bytes={}/{}",
+            system.CommitTotal * system.PageSize,
+            system.CommitLimit * system.PageSize
+        ));
+    }
+    if global_ok {
+        fields.push(format!(
+            "system_available_physical_bytes={}",
+            global.ullAvailPhys
+        ));
+    }
+    Some(fields.join("; "))
 }
 
 /// Return addresses of the faulting thread's frames, from the faulting
@@ -596,6 +688,15 @@ pub fn locate(address: usize) -> String {
 }
 
 fn module_of(address: usize) -> Option<String> {
+    let (name, base) = module_base_and_name(address)?;
+    Some(format_module_location(&name, base, address))
+}
+
+fn format_module_location(name: &str, base: usize, address: usize) -> String {
+    format!("{name}+{:#x}", address - base)
+}
+
+fn module_base_and_name(address: usize) -> Option<(String, usize)> {
     let mut module: HMODULE = std::ptr::null_mut();
     // SAFETY: looks up the module containing `address`; no reference taken.
     let found = unsafe {
@@ -613,7 +714,7 @@ fn module_of(address: usize) -> Option<String> {
     let len = unsafe { GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32) };
     let path = String::from_utf16_lossy(&path[..len as usize]);
     let name = path.rsplit('\\').next().unwrap_or(&path);
-    Some(format!("{name}+{:#x}", address - module as usize))
+    Some((name.to_owned(), module as usize))
 }
 
 /// What is at `address`, for an access violation there: nothing, memory
@@ -664,6 +765,36 @@ mod tests {
     use windows_sys::Win32::System::Diagnostics::Debug::{
         EXCEPTION_RECORD, RtlCaptureContext, RtlCaptureStackBackTrace,
     };
+
+    #[test]
+    fn module_location_reports_an_rva_not_an_absolute_offset() {
+        let base = 0x0000_7ff6_0000_0000;
+        assert_eq!(
+            format_module_location("guest-image.dll", base, base + 0x2474680),
+            "guest-image.dll+0x2474680"
+        );
+    }
+
+    #[test]
+    fn breakpoint_opcode_identifies_int3() {
+        let code = [0xcc];
+        // SAFETY: the one-byte array is readable for the helper's single read.
+        assert_eq!(unsafe { breakpoint_opcode(code.as_ptr() as usize) }, "cc");
+    }
+
+    #[test]
+    fn first_failure_summary_is_path_free() {
+        assert_eq!(
+            first_failure_kind(
+                "VIctory: Windows commit limit reached at C:\\Users\\someone\\cache (os error 1455)"
+            ),
+            "Windows commit limit (error 1455)"
+        );
+        assert_eq!(
+            first_failure_kind("a host failure under C:\\Users\\someone"),
+            "an earlier host-side failure was logged"
+        );
+    }
 
     #[test]
     #[inline(never)]

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/jupiter-vi-banner.png" alt="Jupiter-VI logo above a neon coastal city, with the planet Jupiter filling the sky" width="100%"></p>
+
 # Jupiter-VI
 
 Jupiter-VI is an open-source experimental Xbox emulator project exploring
@@ -27,10 +29,10 @@ affiliated with Rockstar Games, Take-Two Interactive, or Microsoft.
 - The current graphics backend uses Direct3D 12. D3D12 availability alone
   does not mean a host supports the shader operations or pipelines a title
   needs.
-- The Intel UHD shader-suite run on this host completed 233 tests, with 9
-  hardware-backed failures and 2 ignored tests. It is not a successful game
-  launch. See [compatibility](docs/COMPATIBILITY.md) for the limits and test
-  scope.
+- The previously inspected Intel UHD shader-suite run completed 237 tests,
+  with 5 hardware-backed failures and 2 ignored tests. It is not a successful
+  game launch. See [compatibility](docs/COMPATIBILITY.md) for the source-backed
+  capability requirements and limits.
 - The interface does not currently provide a real host FPS limiter, general
   resolution scaling, user profiles, or a verified installer.
 - The launcher can export a locally saved diagnostics ZIP after showing a
