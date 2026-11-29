@@ -52,6 +52,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\COMPATIBILITY.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\DIAGNOSTICS.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\CONFIGURATION.md") -Destination $packageDocs
+    Copy-Item -LiteralPath (Join-Path $repoRoot "docs\SETUP.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\TROUBLESHOOTING.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\RELEASE.md") -Destination $packageDocs
     Copy-Item -LiteralPath (Join-Path $repoRoot "docs\NEPTUNE-README.txt") -Destination $packageDocs

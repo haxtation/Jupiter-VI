@@ -294,6 +294,9 @@
                                     </Grid>
 
                                     <WrapPanel Orientation="Horizontal">
+                                        <Button Content="Run Setup Wizard…"
+                                                Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
+                                                Margin="0,0,8,6" Click="BtnSetupWizard_Click"/>
                                         <Button x:Name="btnCheckConfig" Content="Run victory.exe config"
                                                 Style="{StaticResource SecondaryButton}" Padding="12,7" FontSize="12"
                                                 Margin="0,0,8,6" Click="BtnCheckConfig_Click"/>

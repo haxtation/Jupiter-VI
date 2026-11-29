@@ -61,6 +61,7 @@ namespace NeptuneVI
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            bool firstRun = !File.Exists(GetConfigPath());
             Log("Neptune VI GUI starting...");
             LoadSystemInfo();
             await FindVictoryExeAsync();
@@ -69,6 +70,34 @@ namespace NeptuneVI
             await RefreshCacheSizeAsync();
             _isLoaded = true;
             Log("Initialization complete.");
+            if (firstRun)
+                RunSetupWizard(isFirstRun: true);
+        }
+
+        private void BtnSetupWizard_Click(object sender, RoutedEventArgs e) => RunSetupWizard(isFirstRun: false);
+
+        private void RunSetupWizard(bool isFirstRun)
+        {
+            string? previousFolder = _gameDirPath;
+            var wizard = new SetupWizardWindow(
+                _hw ?? HardwareProbe.Collect(),
+                () => _gameDirPath,
+                SetGameDirectory,
+                () => _isGameValid,
+                () => txtValidationStatus.Text)
+            {
+                Owner = this
+            };
+
+            if (wizard.ShowDialog() == true)
+            {
+                SaveConfig();
+                Log("Setup wizard completed. Folder validation is not a compatibility result.");
+                return;
+            }
+
+            if (!isFirstRun)
+                SetGameDirectory(previousFolder ?? string.Empty);
         }
 
         // ── System Information ──────────────────────────────────────────

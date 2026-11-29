@@ -58,6 +58,7 @@ package yet.
 ## Documentation
 
 - [Build instructions](docs/BUILDING.md)
+- [First-run setup](docs/SETUP.md)
 - [Compatibility status](docs/COMPATIBILITY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Diagnostics export](docs/DIAGNOSTICS.md)
