@@ -32,14 +32,24 @@ Run this from the repository root on Windows:
 .\scripts\package-windows.ps1
 ```
 
-The script builds Victory and publishes the framework-dependent WPF launcher
-into `artifacts\jupiter-vi-win-x64\launcher\`, places `victory.exe` beside
-the launcher, and creates a ZIP plus SHA-256 sidecar under `artifacts\`.
-The target PC needs the .NET 8 Windows Desktop Runtime and Microsoft Visual C++
-2015-2022 Redistributable. This portable package process is build-verified; it
-has not been verified on a clean PC and does not establish game compatibility.
-The GitHub CI workflow also uploads this package as a workflow artifact for
-pull requests and pushes to `main`; it does not publish a tagged GitHub Release.
+The script explicitly builds the Rust core for `x86_64-pc-windows-msvc` and
+publishes the WPF launcher as a self-contained `win-x64` application. It puts
+`NeptuneVI.exe`, `victory.exe`, the .NET runtime files, and the directly
+required Microsoft `VCRUNTIME140.dll` at the ZIP root. No extra configuration
+file is needed for defaults; the GUI creates per-user settings under
+`%LOCALAPPDATA%\NeptuneVI` when saved. Windows supplies the D3D12 system DLLs.
+
+The output is `artifacts\Jupiter-VI-Windows-x64.zip`, with a SHA-256 sidecar.
+Extract the complete archive and run `NeptuneVI.exe` from that extracted
+folder. Do not move the EXE by itself. The ZIP has a short root-level
+`README.txt` with launch and compatibility instructions. It includes the
+project license and retained upstream attribution documents, but excludes
+game files, user settings, cache contents, and debug symbols.
+
+The command is repeatable from a clean checkout with the requirements above.
+It does not publish or upload a GitHub Release. The CI workflow stores the
+package as a workflow artifact only. A successful build or package start does
+not establish GTA VI compatibility.
 
 See [Release process](RELEASE.md) for validation and publishing steps.
 The GUI also reports cache size and supports guarded cleanup of the generated
